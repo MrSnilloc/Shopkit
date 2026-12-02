@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#111214">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Shop Kit</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&family=Geist+Mono:wght@500&display=swap" rel="stylesheet">
+<!--
+  SHOP KIT — phone shop tools (level, angle finder, plumb, vibration meter)
+
+  Structure (all in this one file):
+    CONFIG    tunable values: colors live in :root CSS, numbers live in CONFIG
+    Settings  saved choices (units, tolerance, flip, buzz) in localStorage
+    Sensors   reads the phone's motion sensor, smooths gravity, tracks vibration
+    TOOLS     registry of tools; each one = { id, label, icon, view(), frame(s) }
+    UI        tab bar, start screen, settings sheet, render loop
+
+  HOW TO ADD A TOOL
+    1. Add an object to the TOOLS array: id, label, icon (inline svg path), and
+       view() that returns its HTML, plus frame(s) that updates it every frame.
+       `s` holds gravity (gx,gy,gz,g), vibration data and helpers.
+    2. That's it — the tab bar builds itself from TOOLS.
+
+  Needs HTTPS (sensors are blocked on plain http and inside sandboxed viewers).
+-->
+<style>
+:root{
+  --bg:#111214; --panel:#1a1b1e; --line:#2a2c30; --ink:#e9eaec; --mute:#8a8d93;
+  --accent:#ff4f00; --good:#3ddc84; --warn:#ffb020;
+  --font:"Geist",system-ui,sans-serif; --mono:"Geist Mono",ui-monospace,monospace;
+  color-scheme:dark;
+}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--font);overflow:hidden;
+  display:flex;flex-direction:column;padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);user-select:none}
+header{display:flex;align-items:center;justify-content:space-between;padding:12px 18px 4px}
+header h1{font-size:15px;font-weight:500;margin:0;color:var(--mute);letter-spacing:.02em}
+header h1 b{color:var(--ink);font-weight:700}
+.icon-btn{width:44px;height:44px;border:0;background:none;color:var(--mute);display:grid;place-items:center;border-radius:12px}
+.icon-btn:active{background:var(--panel)}
+main{flex:1;display:flex;flex-direction:column;padding:4px 18px 12px;overflow:hidden}
+.read{text-align:center;margin-top:6px}
+.big{font:500 clamp(56px,19vw,88px)/1 var(--mono);letter-spacing:-.03em;transition:color .2s}
+.big.ok{color:var(--good)}
+.sub{color:var(--mute);font-size:14px;margin-top:6px;min-height:21px}
+.hint{color:var(--warn);font-size:13px;text-align:center;min-height:20px;margin-top:4px}
+.pic{flex:1;display:grid;place-items:center;min-height:0;padding:10px 0}
+.pic svg{width:min(100%,46vh);height:auto;max-height:100%}
+.vial{height:34px;border:1px solid var(--line);border-radius:17px;position:relative;background:var(--panel);margin:0 0 10px}
+.vial i{position:absolute;top:0;bottom:0;width:1px;background:var(--line)}
+.vial b{position:absolute;top:5px;width:46px;height:22px;margin-left:-23px;border-radius:11px;background:var(--accent);transition:background .2s}
+.vial.ok b{background:var(--good)}
+.vial small{position:absolute;right:12px;top:6px;font-size:12px;color:var(--mute)}
+.btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.btn{height:48px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:500 15px var(--font)}
+.btn:active{transform:scale(.97)}
+.btn.on{border-color:var(--accent);color:var(--accent)}
+nav{display:grid;border-top:1px solid var(--line);background:#0c0d0f;padding-bottom:env(safe-area-inset-bottom)}
+nav button{height:62px;border:0;background:none;color:var(--mute);font:500 12px var(--font);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+nav button svg{width:24px;height:24px}
+nav button.act{color:var(--accent)}
+.graph{width:100%;height:100%;min-height:140px;display:block}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
+.stat{background:var(--panel);border-radius:12px;padding:10px 14px}
+.stat span{display:block;font-size:12px;color:var(--mute)}
+.stat b{font:500 22px var(--mono)}
+.meter{height:10px;border-radius:5px;background:var(--panel);overflow:hidden;margin:10px 0 4px}
+.meter div{height:100%;width:0;background:var(--accent);transition:width .15s}
+.overlay{position:fixed;inset:0;background:rgba(8,9,10,.92);display:grid;place-items:center;z-index:9;padding:24px}
+.overlay[hidden]{display:none}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:22px;width:min(100%,380px)}
+.card h2{margin:0 0 6px;font-size:22px;font-weight:500}
+.card p{margin:0 0 16px;color:var(--mute);font-size:15px}
+.card .btn{width:100%}
+.go{background:var(--accent);border-color:var(--accent);color:#111}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.row:first-of-type{border-top:0}
+.seg{display:flex;gap:6px}
+.seg button{height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--mute);font:500 14px var(--font)}
+.seg button.on{border-color:var(--accent);color:var(--accent)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1><b>Shop Kit</b> · <span id="toolName">Level</span></h1>
+  <button class="icon-btn" id="setBtn" aria-label="Settings">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+  </button>
+</header>
+<main id="view"></main>
+<nav id="tabs"></nav>
+
+<div class="overlay" id="start">
+  <div class="card">
+    <h2>Shop Kit</h2>
+    <p>Level, angle finder, plumb and vibration meter. Tap start so the phone lets the page read its motion sensor.</p>
+    <button class="btn go" id="startBtn">Start</button>
+    <p id="startErr" style="color:var(--warn);margin:12px 0 0;font-size:14px"></p>
+  </div>
+</div>
+
+<div class="overlay" id="settings" hidden>
+  <div class="card">
+    <h2>Settings</h2>
+    <div class="row"><span>Units</span><div class="seg" data-key="units"><button data-v="deg">°</button><button data-v="inft">in/ft</button><button data-v="pct">%</button></div></div>
+    <div class="row"><span>Level within</span><div class="seg" data-key="tol"><button data-v="0.1">0.1°</button><button data-v="0.2">0.2°</button><button data-v="0.5">0.5°</button></div></div>
+    <div class="row"><span>Buzz when level</span><div class="seg" data-key="buzz"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
+    <div class="row"><span>Flip axes</span><div class="seg" data-key="flip"><button data-v="0">Normal</button><button data-v="1">Flipped</button></div></div>
+    <p style="font-size:13px;margin:6px 0 14px">Use Flipped if the bubble runs downhill on your phone.</p>
+    <button class="btn" id="setClose">Done</button>
+  </div>
+</div>
+
+<script>
+{
+/* ---------- CONFIG: tunable numbers ---------- */
+const CONFIG = {
+  smooth: 0.12,          // gravity low-pass (0..1, lower = steadier, slower)
+  bubbleRange: 10,       // degrees that push the bubble to the edge
+  vibWindow: 6,          // seconds of vibration shown on the graph
+  vibLevels: [[0.3,'Smooth'],[1,'Light'],[3,'Rough'],[Infinity,'Severe']], // m/s² RMS
+  noSensorMs: 2000
+};
+
+/* ---------- Settings: saved choices ---------- */
+const Settings = (() => {
+  const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent);
+  const def = { units:'deg', tol:'0.2', buzz:'1', flip: isIOS ? '1' : '0', tool:'level', zero:{} };
+  let s = def;
+  try { s = Object.assign({}, def, JSON.parse(localStorage.getItem('shopkit') || '{}')); } catch(e) {}
+  const save = () => { try { localStorage.setItem('shopkit', JSON.stringify(s)); } catch(e) {} };
+  return { get:k => s[k], set:(k,v) => { s[k]=v; save(); },
+           zero:(id,v) => { if (v!==undefined) { s.zero[id]=v; save(); } return s.zero[id] || null; } };
+})();
+
+/* ---------- Sensors: gravity + vibration ---------- */
+const Sensors = (() => {
+  const st = { gx:0, gy:0, gz:9.81, g:9.81, live:false, vib:[], rms:0, peak:0, rate:0 };
+  let hp = {x:0,y:0,z:0}, last=0, n=0, t0=0;
+  function onMotion(e) {
+    const a = e.accelerationIncludingGravity; if (!a || a.x === null) return;
+    const f = Settings.get('flip') === '1' ? -1 : 1, k = CONFIG.smooth;
+    const x=a.x*f, y=a.y*f, z=a.z*f;
+    if (!st.live) { st.gx=x; st.gy=y; st.gz=z; st.live=true; }
+    st.gx+=(x-st.gx)*k; st.gy+=(y-st.gy)*k; st.gz+=(z-st.gz)*k;
+    st.g = Math.hypot(st.gx,st.gy,st.gz) || 9.81;
+    // vibration: true linear acceleration if given, else gravity removed by high-pass
+    let lx,ly,lz; const la = e.acceleration;
+    if (la && la.x !== null) { lx=la.x; ly=la.y; lz=la.z; }
+    else { hp.x+=(x-hp.x)*.1; hp.y+=(y-hp.y)*.1; hp.z+=(z-hp.z)*.1; lx=x-hp.x; ly=y-hp.y; lz=z-hp.z; }
+    const m = Math.hypot(lx,ly,lz), now = performance.now();
+    st.vib.push([now,m]);
+    while (st.vib.length && now - st.vib[0][0] > CONFIG.vibWindow*1000) st.vib.shift();
+    let sum=0,c=0; for (const [t,v] of st.vib) if (now-t<1000) { sum+=v*v; c++; }
+    st.rms = c ? Math.sqrt(sum/c) : 0;
+    if (m > st.peak) st.peak = m;
+    n++; if (!t0) t0=now; if (now-t0>1000) { st.rate=Math.round(n*1000/(now-t0)); n=0; t0=now; }
+    last = now;
+  }
+  async function start() {
+    if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+      const r = await DeviceMotionEvent.requestPermission(); if (r !== 'granted') throw new Error('Motion access was declined.');
+    }
+    window.addEventListener('devicemotion', onMotion);
+    try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch(e) {}
+  }
+  return { st, start, alive:() => performance.now() - last < CONFIG.noSensorMs };
+})();
+
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const deg = r => r*180/Math.PI;
+const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+function fmt(d) {                         // format a tilt in the chosen unit
+  const u = Settings.get('units'), a = Math.abs(d);
+  if (u==='inft') return (Math.tan(a*Math.PI/180)*12).toFixed(3)+'″';
+  if (u==='pct')  return (Math.tan(a*Math.PI/180)*100).toFixed(2)+'%';
+  return a.toFixed(1)+'°';
+}
+const unitNote = () => ({deg:'', inft:'per foot', pct:'slope'})[Settings.get('units')];
+let buzzed=false;
+function feedback(ok) { if (ok && !buzzed && Settings.get('buzz')==='1' && navigator.vibrate) navigator.vibrate(40); buzzed=ok; }
+function bullseye(id) {
+  return `<svg viewBox="-110 -110 220 220">
+    <circle r="104" fill="var(--panel)" stroke="var(--line)" stroke-width="2"/>
+    <circle r="66" fill="none" stroke="var(--line)" stroke-width="2"/>
+    <circle r="22" fill="none" stroke="var(--mute)" stroke-width="2"/>
+    <path d="M-104 0H104M0-104V104" stroke="var(--line)" stroke-width="1.5"/>
+    <circle id="${id}" r="17" fill="var(--accent)"/></svg>`;
+}
+function setDot(id, x, y, ok) {          // x,y in degrees -> bullseye position
+  const r = 82/CONFIG.bubbleRange, d=$(id); if (!d) return;
+  let px=x*r, py=y*r; const L=Math.hypot(px,py); if (L>82) { px*=82/L; py*=82/L; }
+  d.setAttribute('cx',px.toFixed(1)); d.setAttribute('cy',py.toFixed(1));
+  d.setAttribute('fill', ok ? 'var(--good)' : 'var(--accent)');
+}
+let hold=false;
+const holdBtn = () => `<button class="btn${hold?' on':''}" data-act="hold">${hold?'Held':'Hold'}</button>`;
+
+/* ---------- TOOLS registry ---------- */
+const TOOLS = [
+{ id:'level', label:'Level', icon:'M3 12h18M3 8h18v8H3zM10 10h4v4h-4z',
+  view:() => `<div class="read"><div class="big" id="r">0.0°</div><div class="sub" id="sb"></div></div>
+    <div class="hint" id="h"></div><div class="pic">${bullseye('dot')}</div>
+    <div class="vial" id="v"><i style="left:50%"></i><i style="left:42%"></i><i style="left:58%"></i><b id="vb" style="left:50%"></b><small>side to side</small></div>
+    <div class="btns">${holdBtn()}<button class="btn" data-act="zero">Zero</button><button class="btn" data-act="clear">Reset</button></div>`,
+  read(s) { const z=Settings.zero('level')||[0,0];
+    return { x: deg(Math.atan2(s.gx,s.gz))-z[0], y: deg(Math.atan2(s.gy,s.gz))-z[1] }; },
+  zero(s) { const z=Settings.zero('level')||[0,0], r=this.read(s); Settings.zero('level',[r.x+z[0],r.y+z[1]]); },
+  frame(s) {
+    const flat = Math.abs(s.gz)/s.g > .6;
+    $('h').textContent = flat ? '' : 'Lay the phone flat on the surface';
+    if (hold) return;
+    const {x,y} = this.read(s), t = Math.hypot(x,y), ok = flat && t <= +Settings.get('tol');
+    $('r').textContent = fmt(t); $('r').classList.toggle('ok',ok);
+    $('sb').textContent = ok ? 'Level' : `${x<0?'Right':'Left'} side low ${fmt(x)} · ${y<0?'Top':'Bottom'} low ${fmt(y)} ${unitNote()}`;
+    setDot('dot', x, -y, ok);
+    $('vb').style.left = (50 + clamp(x/CONFIG.bubbleRange,-1,1)*44)+'%';
+    $('v').classList.toggle('ok', Math.abs(x) <= +Settings.get('tol'));
+    feedback(ok);
+  } },
+
+{ id:'angle', label:'Angle', icon:'M4 20h16M4 20L16 6M9 20a6 6 0 0 0-1.6-4.2',
+  view:() => `<div class="read"><div class="big" id="r">0.0°</div><div class="sub" id="sb"></div></div>
+    <div class="hint" id="h"></div>
+    <div class="pic"><svg viewBox="-110 -110 220 220">
+      <circle r="100" fill="var(--panel)" stroke="var(--line)" stroke-width="2"/>
+      <g id="ticks"></g><line id="arm" x1="0" y1="0" x2="92" y2="0" stroke="var(--accent)" stroke-width="5" stroke-linecap="round"/>
+      <line id="refArm" x1="0" y1="0" x2="92" y2="0" stroke="var(--mute)" stroke-width="2" stroke-dasharray="5 5" opacity="0"/>
+      <circle r="7" fill="var(--ink)"/></svg></div>
+    <div class="btns">${holdBtn()}<button class="btn" data-act="zero" id="refBtn">Set ref</button><button class="btn" data-act="clear">Clear ref</button></div>`,
+  abs(s) { let a = deg(Math.atan2(s.gy, s.gx)); a = ((a % 180) + 180) % 180; return a; },
+  zero(s) { Settings.zero('angle', this.abs(s)); },
+  frame(s) {
+    if (!$('ticks').childElementCount) $('ticks').innerHTML = Array.from({length:36},(_,i)=>{const r=i*10*Math.PI/180,L=i%9?90:80;
+      return `<line x1="${(Math.cos(r)*L).toFixed(1)}" y1="${(Math.sin(r)*L).toFixed(1)}" x2="${(Math.cos(r)*98).toFixed(1)}" y2="${(Math.sin(r)*98).toFixed(1)}" stroke="var(--mute)" stroke-width="${i%9?1:2}"/>`}).join('');
+    const edge = Math.abs(s.gz)/s.g < .6;
+    $('h').textContent = edge ? '' : 'Stand the phone on its edge against the part';
+    if (hold) return;
+    const a = this.abs(s), ref = Settings.zero('angle');
+    let shown = a, note = '';
+    if (ref !== null) { let d = a - ref; d = ((d+90)%180+180)%180-90; shown = Math.abs(d); note = `From reference · absolute ${a.toFixed(1)}°`; }
+    else { const off = Math.min(a, 180-a, Math.abs(a-90)); note = off===Math.abs(a-90) ? (off<0.3?'Square':'') : (off<0.3?'Level':''); note = note || 'Angle from level'; }
+    const ok = ref===null && (Math.abs(a-90)<0.3 || a<0.3 || a>179.7);
+    $('r').textContent = shown.toFixed(1)+'°'; $('r').classList.toggle('ok', ok); $('sb').textContent = note;
+    $('arm').setAttribute('transform', `rotate(${-a})`);
+    const ra=$('refArm'); ra.setAttribute('opacity', ref===null?0:1); if (ref!==null) ra.setAttribute('transform', `rotate(${-ref})`);
+    $('refBtn').classList.toggle('on', ref!==null);
+  } },
+
+{ id:'plumb', label:'Plumb', icon:'M12 3v12M8 15h8l-4 6z',
+  view:() => `<div class="read"><div class="big" id="r">0.0°</div><div class="sub" id="sb"></div></div>
+    <div class="hint" id="h"></div><div class="pic">${bullseye('pdot')}</div>
+    <div class="btns">${holdBtn()}<button class="btn" data-act="zero">Zero</button><button class="btn" data-act="clear">Reset</button></div>`,
+  read(s) { const z=Settings.zero('plumb')||[0,0];
+    return { lr: deg(Math.atan2(s.gx,s.gy))-z[0], fb: deg(Math.atan2(s.gz,s.gy))-z[1] }; },
+  zero(s) { const z=Settings.zero('plumb')||[0,0], r=this.read(s); Settings.zero('plumb',[r.lr+z[0],r.fb+z[1]]); },
+  frame(s) {
+    const up = s.gy/s.g > .6;
+    $('h').textContent = up ? '' : 'Stand the phone upright, back flat on the post';
+    if (hold) return;
+    const {lr,fb} = this.read(s), t=Math.hypot(lr,fb), ok = up && t <= +Settings.get('tol');
+    $('r').textContent = fmt(t); $('r').classList.toggle('ok',ok);
+    $('sb').textContent = ok ? 'Plumb' : `Leans ${lr<0?'right':'left'} ${fmt(lr)} · ${fb<0?'toward you':'away'} ${fmt(fb)} ${unitNote()}`;
+    setDot('pdot', -lr, -fb, ok); feedback(ok);
+  } },
+
+{ id:'vibe', label:'Vibration', icon:'M2 12h3l2-6 3 12 3-9 2 6 2-3h5',
+  view:() => `<div class="read"><div class="big" id="r" style="font-size:clamp(44px,14vw,64px)">—</div><div class="sub" id="sb">Set the phone on the machine</div></div>
+    <div class="meter"><div id="m"></div></div>
+    <div class="pic" style="place-items:stretch"><canvas class="graph" id="cv"></canvas></div>
+    <div class="stats"><div class="stat"><span>RMS (1 s)</span><b id="rms">0.00</b></div><div class="stat"><span>Peak</span><b id="pk">0.00</b></div></div>
+    <div class="btns">${holdBtn()}<button class="btn" data-act="clear">Reset peak</button><button class="btn" id="rate" disabled style="color:var(--mute)">— Hz</button></div>`,
+  clear(s) { s.peak = 0; },
+  frame(s) {
+    if (hold) return;
+    const lvl = CONFIG.vibLevels.find(l => s.rms < l[0]);
+    $('r').textContent = lvl[1]; $('sb').textContent = `${s.rms.toFixed(2)} m/s² · ${(s.rms/9.81).toFixed(3)} g RMS (rough guide)`;
+    $('m').style.width = clamp(Math.log10(1+s.rms*3)/Math.log10(31)*100,0,100)+'%';
+    $('rms').textContent = s.rms.toFixed(2); $('pk').textContent = s.peak.toFixed(2); $('rate').textContent = s.rate+' Hz';
+    const cv=$('cv'), W=cv.clientWidth, H=cv.clientHeight, dpr=devicePixelRatio||1;
+    if (cv.width!==W*dpr || cv.height!==H*dpr) { cv.width=W*dpr; cv.height=H*dpr; }
+    const c=cv.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,W,H);
+    c.strokeStyle='#2a2c30'; c.lineWidth=1; for (let i=1;i<4;i++){c.beginPath();c.moveTo(0,H*i/4);c.lineTo(W,H*i/4);c.stroke();}
+    const now=performance.now(), span=CONFIG.vibWindow*1000, max=Math.max(2, s.peak*1.1);
+    c.strokeStyle='#ff4f00'; c.lineWidth=2; c.beginPath();
+    s.vib.forEach(([t,v],i)=>{const x=W-(now-t)/span*W, y=H-v/max*(H-6)-3; i?c.lineTo(x,y):c.moveTo(x,y);}); c.stroke();
+  } }
+];
+
+/* ---------- UI ---------- */
+let tool = TOOLS.find(t => t.id===Settings.get('tool')) || TOOLS[0];
+function show(t) {
+  tool = t; hold = false; buzzed = false; Settings.set('tool', t.id);
+  $('toolName').textContent = t.label; $('view').innerHTML = t.view();
+  [...$('tabs').children].forEach(b => b.classList.toggle('act', b.dataset.id===t.id));
+}
+$('tabs').style.gridTemplateColumns = `repeat(${TOOLS.length},minmax(0,1fr))`;
+$('tabs').innerHTML = TOOLS.map(t => `<button data-id="${t.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${t.icon}"/></svg>${t.label}</button>`).join('');
+$('tabs').addEventListener('click', e => { const b=e.target.closest('button'); if (b) show(TOOLS.find(t=>t.id===b.dataset.id)); });
+
+$('view').addEventListener('click', e => {
+  const b = e.target.closest('[data-act]'); if (!b) return; const a=b.dataset.act, s=Sensors.st;
+  if (a==='hold') { hold=!hold; b.classList.toggle('on',hold); b.textContent = hold?'Held':'Hold'; }
+  if (a==='zero' && tool.zero) { tool.zero(s); if (navigator.vibrate) navigator.vibrate(20); }
+  if (a==='clear') { if (tool.clear) tool.clear(s); else Settings.zero(tool.id, null); }
+});
+
+function paintSettings() {
+  document.querySelectorAll('.seg').forEach(g => g.querySelectorAll('button').forEach(b => b.classList.toggle('on', Settings.get(g.dataset.key)===b.dataset.v)));
+}
+document.querySelectorAll('.seg').forEach(g => g.addEventListener('click', e => { const b=e.target.closest('button'); if (b) { Settings.set(g.dataset.key, b.dataset.v); paintSettings(); } }));
+$('setBtn').onclick = () => { paintSettings(); $('settings').hidden = false; };
+$('setClose').onclick = () => { $('settings').hidden = true; };
+
+$('startBtn').onclick = async () => {
+  try {
+    await Sensors.start(); $('start').hidden = true;
+    setTimeout(() => { if (!Sensors.alive()) { $('start').hidden=false; $('startErr').textContent = 'No motion sensor found. Open this page on your phone (over https).'; } }, CONFIG.noSensorMs + 300);
+  } catch(err) { $('startErr').textContent = err.message || 'Could not start the sensor.'; }
+};
+
+show(tool);
+(function loop(){ try { tool.frame(Sensors.st); } catch(e) {} requestAnimationFrame(loop); })();
+}
+</script>
+</body>
+</html>
