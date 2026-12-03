@@ -126,6 +126,9 @@ main{flex:1;display:flex;flex-direction:column;padding:4px 18px 12px;overflow:hi
 .trow,.prow{padding-inline:10px}
 .scrollv>.trow,.scrollv>.prow{border-bottom:0;border-radius:10px}
 .scrollv>.trow:nth-child(even),.scrollv>.prow:nth-child(even){background:color-mix(in srgb, var(--accent) 9%, var(--bg))}
+.ver{text-align:center;font-size:12px;color:var(--mute);margin:18px 0 6px}
+.updbar{position:absolute;left:50%;bottom:max(16px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:10;height:46px;padding:0 18px;border-radius:23px;border:0;background:var(--accent);color:#111;font:500 15px var(--font);white-space:nowrap}
+.updbar[hidden]{display:none}
 .arrhint{margin:0 0 10px;font-size:14px;color:var(--mute)}
 .tile{height:112px;border-radius:16px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:500 15px var(--font);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
 .tile svg{width:30px;height:30px;color:var(--accent)}
@@ -177,6 +180,8 @@ main{position:relative}
 </header>
 <main id="view"></main>
 
+<button class="updbar" id="updBar" hidden>New version ready · tap to update</button>
+
 <div class="overlay" id="start">
   <div class="card">
     <h2>Shop Kit</h2>
@@ -211,6 +216,9 @@ const CONFIG = {
   vibLevels: [[0.3,'Smooth'],[1,'Light'],[3,'Rough'],[Infinity,'Severe']], // m/s² RMS
   noSensorMs: 2000
 };
+
+/* ---------- Version: bump on every release so phones know an update is out ---------- */
+const VERSION = '2026.12.02-1';
 
 /* ---------- Settings: saved choices ---------- */
 const Settings = (() => {
@@ -808,7 +816,8 @@ function setArrange(on) {
 }
 const HOME = { id:'home',
   view:() => `<div class="scrollv"><p class="arrhint" id="arrHint" hidden>Drag the tiles into the order you like, then tap Done.</p>
-    <div class="grid" id="grid">${orderedTools().map(t=>`<button class="tile" data-go="${t.id}">${svgIcon(t.icon)}${t.label}</button>`).join('')}</div></div>`,
+    <div class="grid" id="grid">${orderedTools().map(t=>`<button class="tile" data-go="${t.id}">${svgIcon(t.icon)}${t.label}</button>`).join('')}</div>
+    <p class="ver">Version ${VERSION} · ${navigator.onLine ? 'checks for updates when opened' : 'offline, using saved copy'}</p></div>`,
   mount() {
     const g=$('grid'); let timer=null, sx=0, sy=0, drag=null;
     setArrange(arranging);
@@ -879,6 +888,21 @@ $('startBtn').onclick = async () => {
     setTimeout(() => { if (!Sensors.alive()) { $('start').hidden=false; $('startErr').textContent = 'No motion sensor found. Open this page on your phone (over https).'; } }, CONFIG.noSensorMs + 300);
   } catch(err) { $('startErr').textContent = err.message || 'Could not start the sensor.'; }
 };
+
+/* Offline + updates: sw.js serves the newest files when online and the saved copy when not.
+   While the app is open, it re-checks when you come back to it and offers a reload. */
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(()=>{});
+function checkUpdate() {
+  if (!navigator.onLine) return;
+  fetch('index.html', { cache:'no-cache' }).then(r => r.text()).then(t => {
+    const m = t.match(/const VERSION = '([^']+)'/); if (m && m[1] !== VERSION) $('updBar').hidden = false;
+  }).catch(()=>{});
+}
+$('updBar').onclick = () => location.reload();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
+addEventListener('online', () => { checkUpdate(); if (tool===HOME) show(HOME); });
+addEventListener('offline', () => { if (tool===HOME) show(HOME); });
+setTimeout(checkUpdate, 3000);
 
 show(HOME);
 (function loop(){ try { if (tool.frame) tool.frame(Sensors.st); } catch(e) {} requestAnimationFrame(loop); })();
