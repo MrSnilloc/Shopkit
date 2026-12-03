@@ -1,11 +1,11 @@
 # Shop Kit
 
-Phone shop tools in one dark web page: bubble level, angle finder, plumb, plus a More tab with vibration meter, bend calculator (with part and flat-pattern drawing) and an on-screen ruler.
+Phone shop tools in one dark web page. Opens on a grid of tools (level, angle finder, plumb, vibration meter, bend calc, ruler); each tool runs full screen with a close button, and the phone's back gesture returns to the grid.
 
 **Open it:** https://mrsnilloc.github.io/shopkit — tap **Start**, then Chrome menu → **Add to Home screen**.
 
 ## How to add a tool
 Everything lives in `index.html`. Add an object to the `TOOLS` array with `id`, `label`, `icon`,
-`view()` (its HTML) and `frame(s)` (updates every frame). Add `more:true` to put it in the More grid,
-`mount()` to wire up inputs, `act()` for its own buttons. The tab bar and More grid build themselves.
+`view()` (its HTML) and `frame(s)` (updates every frame). Add `bare:true` for a tool that uses the whole screen and draws its own close button,
+`mount()` to wire up inputs, `act()` for its own buttons. The home grid builds itself.
 Tunable numbers are in `CONFIG`; colors are CSS variables at the top of the `<style>`.

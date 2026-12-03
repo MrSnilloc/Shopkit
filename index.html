@@ -26,10 +26,11 @@
     1. Add an object to the TOOLS array: id, label, icon (inline svg path), and
        view() that returns its HTML, plus frame(s) that updates it every frame.
        `s` holds gravity (gx,gy,gz,g), vibration data and helpers.
-       Optional: more:true (lives in the More grid instead of its own tab),
+       Optional: bare:true (uses the whole screen and draws its own close button),
        mount() (runs after the view is drawn, for wiring inputs), act(name, button)
        (handles its own data-act buttons; return true when handled).
-    2. That's it — the tab bar and More grid build themselves from TOOLS.
+    2. That's it — the home grid builds itself from TOOLS, and every tool
+       opens full screen with a close button.
 
   Needs HTTPS (sensors are blocked on plain http and inside sandboxed viewers).
 -->
@@ -69,10 +70,6 @@ main{flex:1;display:flex;flex-direction:column;padding:4px 18px 12px;overflow:hi
 .btn{height:48px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:500 15px var(--font)}
 .btn:active{transform:scale(.97)}
 .btn.on{border-color:var(--accent);color:var(--accent)}
-nav{display:grid;border-top:1px solid var(--line);background:#0c0d0f;padding-bottom:env(safe-area-inset-bottom)}
-nav button{height:62px;border:0;background:none;color:var(--mute);font:500 12px var(--font);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
-nav button svg{width:24px;height:24px}
-nav button.act{color:var(--accent)}
 .graph{width:100%;height:100%;min-height:140px;display:block}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:10px}
 .stat{background:var(--panel);border-radius:12px;padding:10px 14px}
@@ -94,7 +91,7 @@ nav button.act{color:var(--accent)}
 .seg button.on{border-color:var(--accent);color:var(--accent)}
 /* More grid */
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px}
-.tile{height:110px;border-radius:16px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:500 15px var(--font);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+.tile{height:128px;border-radius:16px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:500 15px var(--font);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
 .tile svg{width:30px;height:30px;color:var(--accent)}
 /* Bend calc */
 .scrollv{flex:1;overflow-y:auto;margin:0 -18px;padding:0 18px 12px}
@@ -114,10 +111,15 @@ nav button.act{color:var(--accent)}
 .note{font-size:12px;color:var(--mute);margin:12px 0 0}
 .warnline{color:var(--warn);font-size:13px;min-height:18px}
 /* Ruler */
-#app.immersive header,#app.immersive nav{display:none}
-#app.immersive main{padding:0}
+/* inside a tool: no header, a floating close button; bare tools (ruler) get the full screen */
+main{position:relative}
+#app.intool header{display:none}
+#app.intool main{padding-top:14px;padding-bottom:max(14px,env(safe-area-inset-bottom))}
+#app.bare main{padding:0}
+.close{position:absolute;top:8px;right:8px;width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);display:grid;place-items:center;z-index:2}
+.close svg{width:20px;height:20px}
 .rwrap{flex:1;position:relative;overflow:hidden}
-.rbtns{position:absolute;right:12px;bottom:12px;display:flex;gap:8px}
+.rbtns{position:absolute;right:12px;bottom:max(12px,env(safe-area-inset-bottom));display:flex;gap:8px}
 .rbtns .btn{height:44px;padding:0 14px;font-size:14px}
 .rwrap canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 .rread{position:absolute;right:18px;top:18px;text-align:right;pointer-events:none;max-width:60%}
@@ -131,13 +133,12 @@ nav button.act{color:var(--accent)}
 <body>
 <div id="app">
 <header>
-  <h1><b>Shop Kit</b> · <span id="toolName">Level</span></h1>
+  <h1><b>Shop Kit</b></h1>
   <button class="icon-btn" id="setBtn" aria-label="Settings">
     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
   </button>
 </header>
 <main id="view"></main>
-<nav id="tabs"></nav>
 
 <div class="overlay" id="start">
   <div class="card">
@@ -327,7 +328,7 @@ const TOOLS = [
     setDot('pdot', -lr, -fb, ok); feedback(ok);
   } },
 
-{ id:'vibe', label:'Vibration', more:true, icon:'M2 12h3l2-6 3 12 3-9 2 6 2-3h5',
+{ id:'vibe', label:'Vibration', icon:'M2 12h3l2-6 3 12 3-9 2 6 2-3h5',
   view:() => `<div class="read"><div class="big" id="r" style="font-size:clamp(44px,14vw,64px)">—</div><div class="sub" id="sb">Set the phone on the machine</div></div>
     <div class="meter"><div id="m"></div></div>
     <div class="pic" style="place-items:stretch"><canvas class="graph" id="cv"></canvas></div>
@@ -351,7 +352,7 @@ const TOOLS = [
 
 /* Bend calc: BA = angle·(R + K·T), OSSB = tan(angle/2)·(R+T), BD = 2·OSSB − BA,
    flat = A + B − BD  (flanges A and B measured to the outside mold line / virtual sharp) */
-{ id:'bend', label:'Bend calc', more:true, icon:'M4 19h8a6 6 0 0 0 6-6V4M4 15h8a2 2 0 0 0 2-2V4',
+{ id:'bend', label:'Bend calc', icon:'M4 19h8a6 6 0 0 0 6-6V4M4 15h8a2 2 0 0 0 2-2V4',
   fields:[['t','Thickness'],['r','Inside radius'],['a','Bend angle °'],['k','K-factor'],['l1','Flange A'],['l2','Flange B']],
   lengths:['t','r','l1','l2'],
   defaults:{ t:'0.1345', r:'0.135', a:'90', k:'0.44', l1:'2', l2:'3' },
@@ -449,7 +450,7 @@ const TOOLS = [
   } },
 
 /* Ruler: CSS pixels per inch is calibrated once against a bank card or real ruler */
-{ id:'ruler', label:'Ruler', more:true, immersive:true, icon:'M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
+{ id:'ruler', label:'Ruler', bare:true, icon:'M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
   y:null, cal:false, dirty:true,
   ppi() { return +(Settings.get('ppi') || 160); },
   unit() { return Settings.get('rulerUnit') || 'in'; },
@@ -464,7 +465,7 @@ const TOOLS = [
     $('ppi').addEventListener('input', e => { Settings.set('ppi', e.target.value); this.dirty = true; });
     this.dirty = true; },
   act(a, b) {
-    if (a==='exit') { show(MORE); return true; }
+    if (a==='exit') { goHome(); return true; }
     if (a==='runit') { Settings.set('rulerUnit', this.unit()==='in'?'mm':'in'); b.textContent = this.unit(); }
     else if (a==='cal') { this.cal=!this.cal; $('rcal').hidden=!this.cal; b.classList.toggle('on', this.cal); }
     else if (a==='clear') { this.y = null; }
@@ -519,26 +520,30 @@ const Orient = (() => {
 Orient.fit();
 
 /* ---------- UI ---------- */
-// Tools with more:true live in the More grid; the rest get their own tab.
+// HOME is the tool grid. Every tool opens full screen with a close button;
+// the phone's back gesture also returns to the grid (via browser history).
 const svgIcon = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
-const MORE = { id:'more', label:'More', icon:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
-  view:() => `<div class="grid">${TOOLS.filter(t=>t.more).map(t=>`<button class="tile" data-go="${t.id}">${svgIcon(t.icon)}${t.label}</button>`).join('')}</div>` };
-const ALL = [...TOOLS, MORE], TABS = [...TOOLS.filter(t=>!t.more), MORE];
-let tool = ALL.find(t => t.id===Settings.get('tool')) || TOOLS[0];
+const HOME = { id:'home',
+  view:() => `<div class="grid">${TOOLS.map(t=>`<button class="tile" data-go="${t.id}">${svgIcon(t.icon)}${t.label}</button>`).join('')}</div>` };
+const closeBtn = `<button class="close" data-act="close" aria-label="Back to tools">${svgIcon('M6 6l12 12M18 6L6 18')}</button>`;
+let tool = HOME;
 function show(t) {
-  tool = t; hold = false; buzzed = false; Settings.set('tool', t.id);
-  $('app').classList.toggle('immersive', !!t.immersive);   // immersive tools hide the header and tab bar
-  $('toolName').textContent = t.label; $('view').innerHTML = t.view(); if (t.mount) t.mount();
-  const tab = t.more ? 'more' : t.id;
-  [...$('tabs').children].forEach(b => b.classList.toggle('act', b.dataset.id===tab));
+  tool = t; hold = false; buzzed = false;
+  const inTool = t !== HOME;
+  $('app').classList.toggle('intool', inTool);          // hides the header
+  $('app').classList.toggle('bare', !!t.bare);           // bare tools use the whole screen, own controls
+  $('view').innerHTML = t.view() + (inTool && !t.bare ? closeBtn : '');
+  if (t.mount) t.mount();
 }
-$('tabs').style.gridTemplateColumns = `repeat(${TABS.length},minmax(0,1fr))`;
-$('tabs').innerHTML = TABS.map(t => `<button data-id="${t.id}">${svgIcon(t.icon)}${t.label}</button>`).join('');
-$('tabs').addEventListener('click', e => { const b=e.target.closest('button'); if (b) show(ALL.find(t=>t.id===b.dataset.id)); });
+function openTool(t) { show(t); try { history.pushState({ tool:t.id }, '', '#'+t.id); } catch(e) {} }
+function goHome() { if (history.state && history.state.tool) history.back(); else show(HOME); }
+addEventListener('popstate', e => { const id = e.state && e.state.tool; show(TOOLS.find(t=>t.id===id) || HOME); });
+try { history.replaceState(null, '', location.pathname); } catch(e) {}
 
 $('view').addEventListener('click', e => {
-  const g = e.target.closest('[data-go]'); if (g) { show(ALL.find(t=>t.id===g.dataset.go)); return; }
+  const g = e.target.closest('[data-go]'); if (g) { openTool(TOOLS.find(t=>t.id===g.dataset.go)); return; }
   const b = e.target.closest('[data-act]'); if (!b) return; const a=b.dataset.act, s=Sensors.st;
+  if (a==='close') { goHome(); return; }
   if (tool.act && tool.act(a, b, s)) return;
   if (a==='hold') { hold=!hold; b.classList.toggle('on',hold); b.textContent = hold?'Held':'Hold'; }
   if (a==='zero' && tool.zero) { tool.zero(s); if (navigator.vibrate) navigator.vibrate(20); }
@@ -559,7 +564,7 @@ $('startBtn').onclick = async () => {
   } catch(err) { $('startErr').textContent = err.message || 'Could not start the sensor.'; }
 };
 
-show(tool);
+show(HOME);
 (function loop(){ try { if (tool.frame) tool.frame(Sensors.st); } catch(e) {} requestAnimationFrame(loop); })();
 }
 </script>
