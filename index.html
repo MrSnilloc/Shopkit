@@ -114,11 +114,15 @@ nav button.act{color:var(--accent)}
 .note{font-size:12px;color:var(--mute);margin:12px 0 0}
 .warnline{color:var(--warn);font-size:13px;min-height:18px}
 /* Ruler */
-.rwrap{flex:1;position:relative;margin:0 -18px 10px;overflow:hidden}
+#app.immersive header,#app.immersive nav{display:none}
+#app.immersive main{padding:0}
+.rwrap{flex:1;position:relative;overflow:hidden}
+.rbtns{position:absolute;right:12px;bottom:12px;display:flex;gap:8px}
+.rbtns .btn{height:44px;padding:0 14px;font-size:14px}
 .rwrap canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 .rread{position:absolute;right:18px;top:18px;text-align:right;pointer-events:none;max-width:60%}
 .rread .big{font-size:clamp(40px,13vw,58px)}
-.rcal{position:absolute;left:120px;right:18px;bottom:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+.rcal{position:absolute;left:120px;right:12px;bottom:68px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
 .rcal p{margin:0 0 8px;font-size:13px;color:var(--mute)}
 .rcal input{width:100%;accent-color:var(--accent)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -445,22 +449,23 @@ const TOOLS = [
   } },
 
 /* Ruler: CSS pixels per inch is calibrated once against a bank card or real ruler */
-{ id:'ruler', label:'Ruler', more:true, icon:'M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
+{ id:'ruler', label:'Ruler', more:true, immersive:true, icon:'M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
   y:null, cal:false, dirty:true,
   ppi() { return +(Settings.get('ppi') || 160); },
   unit() { return Settings.get('rulerUnit') || 'in'; },
   view() { return `<div class="rwrap" id="rw"><canvas id="rc"></canvas>
       <div class="rread"><div class="big" id="rv">—</div><div class="sub" id="rs"></div></div>
       <div class="rcal" id="rcal" ${this.cal?'':'hidden'}><p>Lay a bank card's long edge from the orange zero line, then slide until the bracket ends at the card's end. A real ruler works too.</p>
-        <input type="range" id="ppi" min="110" max="260" step="0.25" value="${this.ppi()}" aria-label="Calibration"></div></div>
-    <div class="btns"><button class="btn" data-act="runit">${this.unit()==='in'?'Inches':'mm'}</button><button class="btn${this.cal?' on':''}" data-act="cal">Calibrate</button><button class="btn" data-act="clear">Clear</button></div>`; },
+        <input type="range" id="ppi" min="110" max="260" step="0.25" value="${this.ppi()}" aria-label="Calibration"></div>
+      <div class="rbtns"><button class="btn" data-act="runit">${this.unit()==='in'?'in':'mm'}</button><button class="btn${this.cal?' on':''}" data-act="cal">Cal</button><button class="btn" data-act="clear">Clear</button><button class="btn" data-act="exit" aria-label="Close ruler">✕</button></div></div>`; },
   mount() { const cv=$('rc'), set = e => { this.y = Math.max(0, e.offsetY); this.dirty = true; };
     cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); set(e); });
     cv.addEventListener('pointermove', e => { if (e.buttons) set(e); });
     $('ppi').addEventListener('input', e => { Settings.set('ppi', e.target.value); this.dirty = true; });
     this.dirty = true; },
   act(a, b) {
-    if (a==='runit') { Settings.set('rulerUnit', this.unit()==='in'?'mm':'in'); b.textContent = this.unit()==='in'?'Inches':'mm'; }
+    if (a==='exit') { show(MORE); return true; }
+    if (a==='runit') { Settings.set('rulerUnit', this.unit()==='in'?'mm':'in'); b.textContent = this.unit(); }
     else if (a==='cal') { this.cal=!this.cal; $('rcal').hidden=!this.cal; b.classList.toggle('on', this.cal); }
     else if (a==='clear') { this.y = null; }
     else return false;
@@ -522,6 +527,7 @@ const ALL = [...TOOLS, MORE], TABS = [...TOOLS.filter(t=>!t.more), MORE];
 let tool = ALL.find(t => t.id===Settings.get('tool')) || TOOLS[0];
 function show(t) {
   tool = t; hold = false; buzzed = false; Settings.set('tool', t.id);
+  $('app').classList.toggle('immersive', !!t.immersive);   // immersive tools hide the header and tab bar
   $('toolName').textContent = t.label; $('view').innerHTML = t.view(); if (t.mount) t.mount();
   const tab = t.more ? 'more' : t.id;
   [...$('tabs').children].forEach(b => b.classList.toggle('act', b.dataset.id===tab));
