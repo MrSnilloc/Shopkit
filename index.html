@@ -26,7 +26,7 @@
     1. Add an object to the TOOLS array: id, label, icon (inline svg path), and
        view() that returns its HTML, plus frame(s) that updates it every frame.
        `s` holds gravity (gx,gy,gz,g), vibration data and helpers.
-       Optional: bare:true (uses the whole screen and draws its own close button),
+       Optional: bare:true (uses the whole screen edge to edge, no padding),
        mount() (runs after the view is drawn, for wiring inputs), act(name, button)
        (handles its own data-act buttons; return true when handled).
     2. That's it — the home grid builds itself from TOOLS, and every tool
@@ -91,7 +91,15 @@ main{flex:1;display:flex;flex-direction:column;padding:4px 18px 12px;overflow:hi
 .seg button.on{border-color:var(--accent);color:var(--accent)}
 /* More grid */
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px}
-.tile{height:128px;border-radius:16px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:500 15px var(--font);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+.seg.wrap{flex-wrap:wrap;margin-bottom:10px}
+.trow{display:grid;grid-template-columns:92px minmax(0,1fr) minmax(0,1.2fr);gap:10px;padding:10px 2px;border-bottom:1px solid var(--line);align-items:center}
+.trow b{font:500 17px var(--mono)}
+.trow div{font:500 15px var(--mono);line-height:1.35}
+.trow small{display:block;font:500 14px var(--mono);color:var(--mute)}
+.trow span{display:block;font:400 11px var(--font);color:var(--mute)}
+.search{width:100%;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:16px var(--font);padding:0 14px;outline:none;margin-bottom:6px}
+.search:focus{border-color:var(--accent)}
+.tile{height:112px;border-radius:16px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:500 15px var(--font);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
 .tile svg{width:30px;height:30px;color:var(--accent)}
 /* Bend calc */
 .scrollv{flex:1;overflow-y:auto;margin:0 -18px;padding:0 18px 12px}
@@ -122,7 +130,7 @@ main{position:relative}
 .rbtns{position:absolute;right:12px;bottom:max(12px,env(safe-area-inset-bottom));display:flex;gap:8px}
 .rbtns .btn{height:44px;padding:0 14px;font-size:14px}
 .rwrap canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
-.rread{position:absolute;right:18px;top:18px;text-align:right;pointer-events:none;max-width:60%}
+.rread{position:absolute;right:18px;top:64px;text-align:right;pointer-events:none;max-width:60%}
 .rread .big{font-size:clamp(40px,13vw,58px)}
 .rcal{position:absolute;left:120px;right:12px;bottom:68px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
 .rcal p{margin:0 0 8px;font-size:13px;color:var(--mute)}
@@ -261,6 +269,8 @@ let hold=false;
 const holdBtn = () => `<button class="btn${hold?' on':''}" data-act="hold">${hold?'Held':'Hold'}</button>`;
 
 /* ---------- TOOLS registry ---------- */
+const GAUGES = [['16 ga',.0598],['14 ga',.0747],['12 ga',.1046],['11 ga',.1196],['10 ga',.1345],['3/16',.1875],['1/4',.25]]; // steel, inches
+
 const TOOLS = [
 { id:'level', label:'Level', icon:'M3 12h18M3 8h18v8H3zM10 10h4v4h-4z',
   view:() => `<div class="read"><div class="big" id="r">0.0°</div><div class="sub" id="sb"></div></div>
@@ -350,6 +360,58 @@ const TOOLS = [
     s.vib.forEach(([t,v],i)=>{const x=W-(now-t)/span*W, y=H-v/max*(H-6)-3; i?c.lineTo(x,y):c.moveTo(x,y);}); c.stroke();
   } },
 
+/* Sound meter: mic RMS -> dBFS, plus a calibration offset to read as approximate dB SPL */
+{ id:'sound', label:'Sound meter', icon:'M4 10v4M8 7v10M12 4v16M16 8v8M20 11v2',
+  audio:null, lv:null, hist:[], t0:0,
+  off() { return +(Settings.get('dbOff') || 100); },
+  view() { return `<div class="read"><div class="big" id="db">—</div><div class="sub" id="dbs">Tap Start to use the microphone</div></div>
+    <div class="meter"><div id="dbm"></div></div>
+    <div class="pic" style="place-items:stretch"><canvas class="graph" id="dbc"></canvas></div>
+    <div class="stats"><div class="stat"><span>Min</span><b id="dmin">—</b></div><div class="stat"><span>Max</span><b id="dmax">—</b></div>
+      <div class="stat"><span>Average</span><b id="davg">—</b></div><div class="stat"><span>Calibration</span><b id="doff">${this.off()}</b></div></div>
+    <div class="btns"><button class="btn" data-act="mic">${this.audio?'Stop':'Start'}</button><button class="btn" data-act="cdn">Cal −</button><button class="btn" data-act="cup">Cal +</button></div>`; },
+  async startMic() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('Microphone needs the https page');
+    const st = await navigator.mediaDevices.getUserMedia({ audio:{ echoCancellation:false, noiseSuppression:false, autoGainControl:false } });
+    const ac = new (window.AudioContext || window.webkitAudioContext)(), an = ac.createAnalyser(); an.fftSize = 2048;
+    ac.createMediaStreamSource(st).connect(an);
+    this.audio = { st, ac, an, buf:new Float32Array(an.fftSize) };
+    this.lv = null; this.hist = []; this.min = Infinity; this.max = -Infinity; this.pSum = 0; this.n = 0; this.t0 = performance.now();
+  },
+  stopMic() { if (this.audio) { this.audio.st.getTracks().forEach(t => t.stop()); try { this.audio.ac.close(); } catch(e) {} } this.audio = null; },
+  unmount() { this.stopMic(); },
+  act(a, b) {
+    if (a==='mic') {
+      if (this.audio) { this.stopMic(); b.textContent='Start'; $('dbs').textContent='Stopped'; }
+      else this.startMic().then(() => { b.textContent='Stop'; }).catch(err => { $('dbs').textContent = err.message || 'Microphone was blocked'; });
+      return true; }
+    if (a==='cdn' || a==='cup') { Settings.set('dbOff', this.off() + (a==='cup'?1:-1)); $('doff').textContent = this.off(); return true; }
+    return false; },
+  frame() {
+    if (!this.audio) return;
+    const A=this.audio; A.an.getFloatTimeDomainData(A.buf);
+    let s=0; for (let i=0;i<A.buf.length;i++) s += A.buf[i]*A.buf[i];
+    const db = Math.max(0, 20*Math.log10(Math.max(Math.sqrt(s/A.buf.length), 1e-7)) + this.off());
+    this.lv = this.lv===null ? db : this.lv + (db-this.lv)*0.15;
+    const v=this.lv, now=performance.now();
+    this.hist.push([now,v]); while (this.hist.length && now-this.hist[0][0] > 10000) this.hist.shift();
+    if (now - this.t0 > 600) { this.min=Math.min(this.min,v); this.max=Math.max(this.max,v); this.pSum += 10**(v/10); this.n++; }
+    const lbl = v<50 ? 'Quiet' : v<70 ? 'Moderate' : v<85 ? 'Loud' : 'Hearing protection';
+    $('db').textContent = v.toFixed(0)+' dB'; $('db').style.color = v>=85 ? 'var(--warn)' : '';
+    $('dbs').textContent = lbl+' · approximate, phone mic';
+    $('dbm').style.width = clamp((v-30)/90*100,0,100)+'%';
+    if (this.n) { $('dmin').textContent=this.min.toFixed(0); $('dmax').textContent=this.max.toFixed(0); $('davg').textContent=(10*Math.log10(this.pSum/this.n)).toFixed(0); }
+    const cv=$('dbc'), W=cv.clientWidth, H=cv.clientHeight, dpr=devicePixelRatio||1;
+    if (cv.width!==W*dpr || cv.height!==H*dpr) { cv.width=W*dpr; cv.height=H*dpr; }
+    const c=cv.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,W,H);
+    const Y = d => H - (clamp(d,30,120)-30)/90*(H-6) - 3;
+    c.strokeStyle='#2a2c30'; c.lineWidth=1; [50,70].forEach(d=>{c.beginPath();c.moveTo(0,Y(d));c.lineTo(W,Y(d));c.stroke();});
+    c.strokeStyle='#ffb020'; c.setLineDash([5,5]); c.beginPath(); c.moveTo(0,Y(85)); c.lineTo(W,Y(85)); c.stroke(); c.setLineDash([]);
+    c.fillStyle='#8a8d93'; c.font='12px Geist, system-ui'; c.fillText('85', 4, Y(85)-5);
+    c.strokeStyle='#ff4f00'; c.lineWidth=2; c.beginPath();
+    this.hist.forEach(([t,d],i)=>{ const x=W-(now-t)/10000*W; i?c.lineTo(x,Y(d)):c.moveTo(x,Y(d)); }); c.stroke();
+  } },
+
 /* Bend calc: BA = angle·(R + K·T), OSSB = tan(angle/2)·(R+T), BD = 2·OSSB − BA,
    flat = A + B − BD  (flanges A and B measured to the outside mold line / virtual sharp) */
 { id:'bend', label:'Bend calc', icon:'M4 19h8a6 6 0 0 0 6-6V4M4 15h8a2 2 0 0 0 2-2V4',
@@ -357,7 +419,7 @@ const TOOLS = [
   lengths:['t','r','l1','l2'],
   defaults:{ t:'0.1345', r:'0.135', a:'90', k:'0.44', l1:'2', l2:'3' },
   radii:['0.030','0.060','0.090','0.125','0.156','0.188','0.250'],   // inches
-  gauges:[['16 ga',.0598],['14 ga',.0747],['12 ga',.1046],['11 ga',.1196],['10 ga',.1345],['3/16',.1875],['1/4',.25]],
+  gauges:GAUGES,
   vals() { return Object.assign({}, this.defaults, Settings.get('bend') || {}); },
   unit() { return Settings.get('bendUnit') || 'in'; },
   view() { const v=this.vals(), u=this.unit();
@@ -449,6 +511,93 @@ const TOOLS = [
       <text x="${((bx+bw+x0+w)/2).toFixed(1)}" y="62" fill="var(--mute)" font-size="12" text-anchor="middle">${L(c.fb)}</text>`;
   } },
 
+/* Weight calc: volume (in³) × density (lb/in³) × quantity. Tube corners treated as square. */
+{ id:'weight', label:'Weight', icon:'M6 9h12l2 11H4zM9 9a3 3 0 0 1 6 0',
+  mats:[['Steel',0.2836],['Stainless',0.289],['Aluminum',0.0975],['Brass',0.307],['Copper',0.323]],
+  shapes:{
+    plate:{ label:'Plate', f:[['t','Thickness'],['w','Width'],['l','Length']], v:o => o.t*o.w*o.l },
+    round:{ label:'Round bar', f:[['d','Diameter'],['l','Length']], v:o => Math.PI/4*o.d*o.d*o.l },
+    tube: { label:'Round tube', f:[['d','OD'],['wall','Wall'],['l','Length']], v:o => Math.PI/4*(o.d**2 - Math.max(o.d-2*o.wall,0)**2)*o.l },
+    rect: { label:'Rect tube', f:[['w','Width'],['h','Height'],['wall','Wall'],['l','Length']], v:o => o.l*(o.w*o.h - Math.max(o.w-2*o.wall,0)*Math.max(o.h-2*o.wall,0)) } },
+  st() { const d={ shape:'plate', mat:'0', unit:'in', qty:'1', v:{ t:'0.1345', w:'12', l:'24', d:'1', wall:'0.120', h:'2' } };
+    const s=Object.assign({}, d, Settings.get('wt')||{}); s.v=Object.assign({}, d.v, s.v||{}); return s; },
+  save(s) { Settings.set('wt', s); },
+  view() { const s=this.st(), sh=this.shapes[s.shape], seg=(id,items,cur)=>`<div class="seg wrap" id="${id}">${items.map(([v,l])=>`<button data-v="${v}" class="${v===cur?'on':''}">${l}</button>`).join('')}</div>`;
+    return `<div class="scrollv">
+      <div class="read" style="margin:4px 0 10px;padding:0 48px"><div class="big" id="wv" style="color:var(--accent);font-size:clamp(44px,14vw,64px)">—</div><div class="sub" id="ws"></div></div>
+      <div class="warnline" id="ww"></div>
+      ${seg('wshape', Object.entries(this.shapes).map(([k,o])=>[k,o.label]), s.shape)}
+      ${seg('wmat', this.mats.map(([n],i)=>[String(i),n]), s.mat)}
+      <div class="bar"><span style="font-size:13px;color:var(--mute)">Units</span>${seg('wunit', [['in','in · lb'],['mm','mm · kg']], s.unit)}</div>
+      <div class="form">${sh.f.map(([id,l])=>`<label><span>${l}</span><input data-f="${id}" inputmode="decimal" autocomplete="off" value="${esc(s.v[id]??'')}"></label>`).join('')}
+        <label><span>Quantity</span><input data-f="qty" inputmode="numeric" autocomplete="off" value="${esc(s.qty)}"></label></div>
+      ${s.shape==='plate' ? `<div class="chips"><span>Steel thickness</span>${GAUGES.map(([n,t])=>`<button data-g="${t}">${n}</button>`).join('')}</div>` : ''}
+      <p class="note">Densities in lb/in³: steel 0.2836, stainless 0.289, aluminum 0.0975, brass 0.307, copper 0.323. Tube corners are treated as square, so real tube runs a little lighter.</p></div>`; },
+  mount() {
+    const s=this.st();
+    const pick = (id, fn) => $(id).addEventListener('click', e => { const b=e.target.closest('button'); if (b) { fn(b.dataset.v); this.save(s); show(this); } });
+    pick('wshape', v => s.shape=v); pick('wmat', v => s.mat=v);
+    pick('wunit', v => { if (v===s.unit) return; const f = v==='mm' ? 25.4 : 1/25.4;
+      for (const k in s.v) { const n=parseNum(s.v[k]); if (isFinite(n)) s.v[k] = String(+(n*f).toFixed(v==='mm'?2:4)); } s.unit=v; });
+    $('view').querySelectorAll('[data-f]').forEach(inp => inp.addEventListener('input', () => {
+      if (inp.dataset.f==='qty') s.qty=inp.value; else s.v[inp.dataset.f]=inp.value; this.save(s); this.calc(s); }));
+    $('view').querySelectorAll('[data-g]').forEach(b => b.onclick = () => { const t=+b.dataset.g;
+      s.v.t = s.unit==='mm' ? String(+(t*25.4).toFixed(2)) : String(t); this.save(s); show(this); });
+    this.calc(s);
+  },
+  calc(s) {
+    const sh=this.shapes[s.shape], o={}, k = s.unit==='mm' ? 1/25.4 : 1; let bad=false;
+    sh.f.forEach(([id]) => { const n=parseNum(s.v[id]); const ok=isFinite(n) && n>0; o[id]=n*k;
+      const el=$('view').querySelector(`[data-f="${id}"]`); if (el) el.classList.toggle('bad', !ok); if (!ok) bad=true; });
+    const q = Math.max(1, Math.round(parseNum(s.qty)) || 1);
+    if (bad) { $('wv').textContent='—'; $('ws').textContent='Check the highlighted values'; return; }
+    const tubeBad = (s.shape==='tube' && o.wall*2>=o.d) || (s.shape==='rect' && (o.wall*2>=o.w || o.wall*2>=o.h));
+    $('ww').textContent = tubeBad ? 'Wall is too thick for that size, treating it as solid' : '';
+    const lb = sh.v(o)*this.mats[+s.mat][1], kg = lb*0.45359237, mm = s.unit==='mm';
+    const main = mm ? kg : lb, U = mm ? ' kg' : ' lb', other = mm ? lb.toFixed(2)+' lb' : kg.toFixed(2)+' kg';
+    $('wv').textContent = (main*q).toFixed(main*q<100?2:1)+U;
+    $('ws').textContent = q>1 ? `${q} pcs · ${main.toFixed(2)}${U} each · ${((mm?lb:kg)*q).toFixed(2)}${mm?' lb':' kg'} total`
+                              : `${other} · ${this.mats[+s.mat][0].toLowerCase()} ${this.shapes[s.shape].label.toLowerCase()}`;
+  } },
+
+/* Drill & tap chart: 75% thread tap drills; clearance close / free fit (common shop chart values) */
+{ id:'tap', label:'Drill & tap', icon:'M9 3h6v5H9zM10 8h4l-.5 3h-3zM10.5 11v9l1.5 1.5 1.5-1.5v-9M10.5 14l3-1M10.5 17l3-1',
+  CL:{ '#4':['#32',.116,'#30',.1285], '#6':['#28',.1405,'#25',.1495], '#8':['#18',.1695,'#16',.177], '#10':['#11',.191,'#9',.196],
+       '1/4':['F',.257,'H',.266], '5/16':['P',.323,'Q',.332], '3/8':['W',.386,'X',.397], '7/16':['29/64',.4531,'15/32',.4688],
+       '1/2':['33/64',.5156,'17/32',.5312], '9/16':['37/64',.5781,'19/32',.5938], '5/8':['41/64',.6406,'21/32',.6562],
+       '3/4':['49/64',.7656,'25/32',.7812], '7/8':['57/64',.8906,'29/32',.9062], '1':['1-1/64',1.0156,'1-1/32',1.0312] },
+  UNC:[['#4-40','#43',.089],['#6-32','#36',.1065],['#8-32','#29',.136],['#10-24','#25',.1495],['1/4-20','#7',.201],['5/16-18','F',.257],
+       ['3/8-16','5/16',.3125],['7/16-14','U',.368],['1/2-13','27/64',.4219],['9/16-12','31/64',.4844],['5/8-11','17/32',.5312],
+       ['3/4-10','21/32',.6562],['7/8-9','49/64',.7656],['1-8','7/8',.875]],
+  UNF:[['#4-48','#42',.0935],['#6-40','#33',.113],['#8-36','#29',.136],['#10-32','#21',.159],['1/4-28','#3',.213],['5/16-24','I',.272],
+       ['3/8-24','Q',.332],['7/16-20','25/64',.3906],['1/2-20','29/64',.4531],['9/16-18','33/64',.5156],['5/8-18','37/64',.5781],
+       ['3/4-16','11/16',.6875],['7/8-14','13/16',.8125],['1-12','59/64',.9219]],
+  MM: [['M3×0.5',2.5,3.2,3.4],['M4×0.7',3.3,4.3,4.5],['M5×0.8',4.2,5.3,5.5],['M6×1',5,6.4,6.6],['M8×1.25',6.8,8.4,9],['M10×1.5',8.5,10.5,11],
+       ['M12×1.75',10.2,13,13.5],['M14×2',12,15,15.5],['M16×2',14,17,17.5],['M20×2.5',17.5,21,22],['M24×3',21,25,26]],
+  set() { return Settings.get('tapSet') || 'UNC'; },
+  view() { const s=this.set();
+    return `<div class="seg" id="tset" style="margin:4px 60px 10px 0">${['UNC','UNF','MM'].map(k=>`<button data-v="${k}" class="${k===s?'on':''}">${k==='MM'?'Metric':k}</button>`).join('')}</div>
+      <input class="search" id="tq" placeholder="Search a size, like 1/4 or M8" autocomplete="off">
+      <div class="trow" style="padding-block:4px"><span>Size</span><span>Tap drill</span><span>Clearance close<br>and free fit</span></div>
+      <div class="scrollv" id="tl" style="margin-top:0"></div>`; },
+  dec: v => v>=1 ? v.toFixed(4) : v.toFixed(4).replace(/^0/,'').replace(/0$/,''),
+  rows() { const s=this.set(), q=($('tq').value||'').trim().toLowerCase();
+    // each row: [size, tap line 1, tap line 2, close fit, free fit]
+    const list = s==='MM'
+      ? this.MM.map(([n,t,c,f]) => [n, `${t} mm`, '', `${c} mm`, `${f} mm`])
+      : this[s].map(([n,tn,td]) => { const c=this.CL[n.split('-')[0]] || ['—',0,'—',0];
+          return [n, tn, this.dec(td), `${c[0]} ${this.dec(c[1])}`, `${c[2]} ${this.dec(c[3])}`]; });
+    $('tl').innerHTML = list.filter(r => !q || r[0].toLowerCase().includes(q))
+      .map(([n,t1,t2,c,f]) => `<div class="trow"><b>${esc(n)}</b><div>${esc(t1)}<small>${esc(t2)}</small></div><div>${esc(c)}<small>${esc(f)}</small></div></div>`).join('')
+      || '<p class="note">No size matches that.</p>';
+  },
+  mount() {
+    $('tset').addEventListener('click', e => { const b=e.target.closest('button'); if (!b) return;
+      Settings.set('tapSet', b.dataset.v); [...$('tset').children].forEach(x=>x.classList.toggle('on',x===b)); this.rows(); });
+    $('tq').addEventListener('input', () => this.rows());
+    this.rows();
+  } },
+
 /* Ruler: CSS pixels per inch is calibrated once against a bank card or real ruler */
 { id:'ruler', label:'Ruler', bare:true, icon:'M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
   y:null, cal:false, dirty:true,
@@ -458,14 +607,13 @@ const TOOLS = [
       <div class="rread"><div class="big" id="rv">—</div><div class="sub" id="rs"></div></div>
       <div class="rcal" id="rcal" ${this.cal?'':'hidden'}><p>Lay a bank card's long edge from the orange zero line, then slide until the bracket ends at the card's end. A real ruler works too.</p>
         <input type="range" id="ppi" min="110" max="260" step="0.25" value="${this.ppi()}" aria-label="Calibration"></div>
-      <div class="rbtns"><button class="btn" data-act="runit">${this.unit()==='in'?'in':'mm'}</button><button class="btn${this.cal?' on':''}" data-act="cal">Cal</button><button class="btn" data-act="clear">Clear</button><button class="btn" data-act="exit" aria-label="Close ruler">✕</button></div></div>`; },
+      <div class="rbtns"><button class="btn" data-act="runit">${this.unit()==='in'?'in':'mm'}</button><button class="btn${this.cal?' on':''}" data-act="cal">Cal</button><button class="btn" data-act="clear">Clear</button></div></div>`; },
   mount() { const cv=$('rc'), set = e => { this.y = Math.max(0, e.offsetY); this.dirty = true; };
     cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); set(e); });
     cv.addEventListener('pointermove', e => { if (e.buttons) set(e); });
     $('ppi').addEventListener('input', e => { Settings.set('ppi', e.target.value); this.dirty = true; });
     this.dirty = true; },
   act(a, b) {
-    if (a==='exit') { goHome(); return true; }
     if (a==='runit') { Settings.set('rulerUnit', this.unit()==='in'?'mm':'in'); b.textContent = this.unit(); }
     else if (a==='cal') { this.cal=!this.cal; $('rcal').hidden=!this.cal; b.classList.toggle('on', this.cal); }
     else if (a==='clear') { this.y = null; }
@@ -524,15 +672,16 @@ Orient.fit();
 // the phone's back gesture also returns to the grid (via browser history).
 const svgIcon = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
 const HOME = { id:'home',
-  view:() => `<div class="grid">${TOOLS.map(t=>`<button class="tile" data-go="${t.id}">${svgIcon(t.icon)}${t.label}</button>`).join('')}</div>` };
+  view:() => `<div class="scrollv"><div class="grid">${TOOLS.map(t=>`<button class="tile" data-go="${t.id}">${svgIcon(t.icon)}${t.label}</button>`).join('')}</div></div>` };
 const closeBtn = `<button class="close" data-act="close" aria-label="Back to tools">${svgIcon('M6 6l12 12M18 6L6 18')}</button>`;
 let tool = HOME;
 function show(t) {
+  if (tool && tool !== t && tool.unmount) tool.unmount();   // e.g. sound meter releases the mic
   tool = t; hold = false; buzzed = false;
   const inTool = t !== HOME;
   $('app').classList.toggle('intool', inTool);          // hides the header
   $('app').classList.toggle('bare', !!t.bare);           // bare tools use the whole screen, own controls
-  $('view').innerHTML = t.view() + (inTool && !t.bare ? closeBtn : '');
+  $('view').innerHTML = t.view() + (inTool ? closeBtn : '');
   if (t.mount) t.mount();
 }
 function openTool(t) { show(t); try { history.pushState({ tool:t.id }, '', '#'+t.id); } catch(e) {} }
