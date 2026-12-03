@@ -38,6 +38,7 @@
 :root{
   --bg:#111214; --panel:#1a1b1e; --line:#2a2c30; --ink:#e9eaec; --mute:#8a8d93;
   --accent:#ff4f00; --good:#3ddc84; --warn:#ffb020;
+  --accent-dim:color-mix(in srgb, var(--accent) 22%, #111214);
   --font:"Geist",system-ui,sans-serif; --mono:"Geist Mono",ui-monospace,monospace;
   color-scheme:dark;
 }
@@ -116,8 +117,11 @@ main{flex:1;display:flex;flex-direction:column;padding:4px 18px 12px;overflow:hi
 .tile{-webkit-touch-callout:none;user-select:none;transition:transform .12s}
 .grid.arranging{touch-action:none}
 .grid.arranging .tile{border-style:dashed;border-color:var(--mute)}
-.tile.dragging{border:2px solid var(--accent)!important;transform:scale(1.05);background:#24170f}
+.tile.dragging{border:2px solid var(--accent)!important;transform:scale(1.05);background:var(--accent-dim)}
 .txtbtn{height:44px;padding:0 14px;border:0;background:none;color:var(--accent);font:500 16px var(--font)}
+.swatches{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;max-width:200px}
+.swatches button{width:36px;height:36px;border-radius:50%;border:3px solid var(--panel);outline:2px solid transparent}
+.swatches button.on{outline-color:var(--ink)}
 .arrhint{margin:0 0 10px;font-size:14px;color:var(--mute)}
 .tile{height:112px;border-radius:16px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:500 15px var(--font);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
 .tile svg{width:30px;height:30px;color:var(--accent)}
@@ -181,6 +185,7 @@ main{position:relative}
 <div class="overlay" id="settings" hidden>
   <div class="card">
     <h2>Settings</h2>
+    <div class="row"><span>Color</span><div class="swatches" id="sw"></div></div>
     <div class="row"><span>Units</span><div class="seg" data-key="units"><button data-v="deg">°</button><button data-v="inft">in/ft</button><button data-v="pct">%</button></div></div>
     <div class="row"><span>Level within</span><div class="seg" data-key="tol"><button data-v="0.1">0.1°</button><button data-v="0.2">0.2°</button><button data-v="0.5">0.5°</button></div></div>
     <div class="row"><span>Buzz when level</span><div class="seg" data-key="buzz"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
@@ -264,6 +269,10 @@ function fracIn(v) {                     // inches to nearest 1/64 as 1-3/16
   while (r && r%2===0) { r/=2; d/=2; }
   return (w ? String(w) : '') + (r ? (w ? '-' : '') + r + '/' + d : (w ? '' : '0'));
 }
+// Accent color: one CSS variable drives the whole look; canvases read it too.
+const ACCENTS = [['Orange','#ff4f00'],['Amber','#ffb000'],['Teal','#19c3b3'],['Blue','#3b8cff'],['Purple','#9b6bff'],['Pink','#ff4fa3'],['Red','#ff3b3b']];
+const accent = () => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#ff4f00';
+function applyAccent(c) { document.documentElement.style.setProperty('--accent', c); }
 const dec3 = v => (v<1 ? v.toFixed(3).replace(/^0/,'') : v.toFixed(3));
 function frac16(v) {                      // inches to nearest 1/16 as a fraction
   const n = Math.round(v*16), w = Math.floor(n/16); let r = n%16, d = 16;
@@ -384,7 +393,7 @@ const TOOLS = [
     const c=cv.getContext('2d'); c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,W,H);
     c.strokeStyle='#2a2c30'; c.lineWidth=1; for (let i=1;i<4;i++){c.beginPath();c.moveTo(0,H*i/4);c.lineTo(W,H*i/4);c.stroke();}
     const now=performance.now(), span=CONFIG.vibWindow*1000, max=Math.max(2, s.peak*1.1);
-    c.strokeStyle='#ff4f00'; c.lineWidth=2; c.beginPath();
+    c.strokeStyle=accent(); c.lineWidth=2; c.beginPath();
     s.vib.forEach(([t,v],i)=>{const x=W-(now-t)/span*W, y=H-v/max*(H-6)-3; i?c.lineTo(x,y):c.moveTo(x,y);}); c.stroke();
   } },
 
@@ -436,7 +445,7 @@ const TOOLS = [
     c.strokeStyle='#2a2c30'; c.lineWidth=1; [50,70].forEach(d=>{c.beginPath();c.moveTo(0,Y(d));c.lineTo(W,Y(d));c.stroke();});
     c.strokeStyle='#ffb020'; c.setLineDash([5,5]); c.beginPath(); c.moveTo(0,Y(85)); c.lineTo(W,Y(85)); c.stroke(); c.setLineDash([]);
     c.fillStyle='#8a8d93'; c.font='12px Geist, system-ui'; c.fillText('85', 4, Y(85)-5);
-    c.strokeStyle='#ff4f00'; c.lineWidth=2; c.beginPath();
+    c.strokeStyle=accent(); c.lineWidth=2; c.beginPath();
     this.hist.forEach(([t,d],i)=>{ const x=W-(now-t)/10000*W; i?c.lineTo(x,Y(d)):c.moveTo(x,Y(d)); }); c.stroke();
   } },
 
@@ -532,7 +541,7 @@ const TOOLS = [
     const x0=14, w=332, s=w/Math.max(c.flat,1e-6), fa=Math.max(c.fa,0), bx=x0+fa*s, bw=Math.max(c.BA*s,1), bl=x0+(fa+c.BA/2)*s;
     $('fsvg').innerHTML = `
       <rect x="${x0}" y="22" width="${w}" height="20" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.2"/>
-      <rect x="${bx.toFixed(1)}" y="22.6" width="${bw.toFixed(1)}" height="18.8" fill="#3a1a0a"/>
+      <rect x="${bx.toFixed(1)}" y="22.6" width="${bw.toFixed(1)}" height="18.8" style="fill:var(--accent-dim)"/>
       <line x1="${bl.toFixed(1)}" y1="16" x2="${bl.toFixed(1)}" y2="48" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4 3"/>
       <text x="${clamp(bl,70,290).toFixed(1)}" y="12" fill="var(--accent)" font-size="12" text-anchor="middle">Bend line ${L(c.fa+c.BA/2)}</text>
       <text x="${(x0+fa*s/2).toFixed(1)}" y="62" fill="var(--mute)" font-size="12" text-anchor="middle">${L(c.fa)}</text>
@@ -744,12 +753,12 @@ const TOOLS = [
       c.beginPath(); c.moveTo(0,y); c.lineTo(len,y); c.stroke();
       if (mm ? i%10===0 : i%16===0) c.fillText(mm ? i/10+' cm' : i/16+'″', len+6, y);
     }
-    c.fillStyle='#ff4f00'; c.fillRect(0,0,W,2);
+    c.fillStyle=accent(); c.fillRect(0,0,W,2);
     if (this.cal) { const ye=3.370*ppi; c.strokeStyle='#ffb020'; c.lineWidth=2;
       c.beginPath(); c.moveTo(104,1); c.lineTo(112,1); c.moveTo(108,1); c.lineTo(108,ye); c.moveTo(100,ye); c.lineTo(116,ye); c.stroke();
       c.fillStyle='#ffb020'; c.font='500 12px Geist, system-ui'; c.fillText('card 3.370″', 120, ye-10); }
     if (this.y !== null) {
-      c.fillStyle='#ff4f00'; c.fillRect(0,this.y-1,W,2);
+      c.fillStyle=accent(); c.fillRect(0,this.y-1,W,2);
       const v=this.y/ppi; $('rv').textContent = mm ? (v*25.4).toFixed(1)+' mm' : frac16(v);
       $('rs').textContent = mm ? (v).toFixed(3)+'″' : v.toFixed(3)+'″ · '+(v*25.4).toFixed(1)+' mm';
     } else { $('rv').textContent='—'; $('rs').textContent='Line the part up with the orange zero line, then drag to measure'; }
@@ -847,7 +856,14 @@ function paintSettings() {
   $('settings').querySelectorAll('.seg[data-key]').forEach(g => g.querySelectorAll('button').forEach(b => b.classList.toggle('on', Settings.get(g.dataset.key)===b.dataset.v)));
 }
 $('settings').querySelectorAll('.seg[data-key]').forEach(g => g.addEventListener('click', e => { const b=e.target.closest('button'); if (b) { Settings.set(g.dataset.key, b.dataset.v); paintSettings(); } }));
-$('setBtn').onclick = () => { paintSettings(); $('settings').hidden = false; };
+function paintSwatches() {
+  const cur = Settings.get('accent') || ACCENTS[0][1];
+  $('sw').innerHTML = ACCENTS.map(([n,c]) => `<button data-c="${c}" aria-label="${n}" style="background:${c}" class="${c===cur?'on':''}"></button>`).join('');
+}
+$('sw').addEventListener('click', e => { const b=e.target.closest('[data-c]'); if (!b) return;
+  Settings.set('accent', b.dataset.c); applyAccent(b.dataset.c); paintSwatches(); });
+applyAccent(Settings.get('accent') || ACCENTS[0][1]);
+$('setBtn').onclick = () => { paintSwatches(); paintSettings(); $('settings').hidden = false; };
 $('setClose').onclick = () => { $('settings').hidden = true; };
 $('arrBtn').onclick = () => { $('settings').hidden = true; setArrange(true); };
 $('arrReset').onclick = () => { Settings.set('order', []); $('settings').hidden = true; show(HOME); };
