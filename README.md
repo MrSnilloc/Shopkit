@@ -1,6 +1,6 @@
 # Shop Kit
 
-Phone shop tools in one dark web page. Opens on a grid of tools (level, angle finder, plumb, vibration meter, sound meter, bend calc, weight calc, drill & tap chart, PEM chart, ruler); long-press a tile to rearrange the grid; each tool runs full screen with a close button, and the phone's back gesture returns to the grid.
+Phone shop tools in one dark web page. Opens on a grid of tools (level, angle finder, plumb, vibration meter, sound meter, bend calc, weight calc, drill & tap chart, PEM chart, weld nuts, couplings, ruler); long-press a tile to rearrange the grid; each tool runs full screen with a close button, and the phone's back gesture returns to the grid.
 
 **Open it:** https://mrsnilloc.github.io/shopkit — tap **Start**, then Chrome menu → **Add to Home screen**.
 

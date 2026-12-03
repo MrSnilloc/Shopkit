@@ -108,6 +108,10 @@ main{flex:1;display:flex;flex-direction:column;padding:4px 18px 12px;overflow:hi
 .prow .ps{grid-column:1/-1;font:400 13px var(--font);color:var(--mute);display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;margin-top:2px}
 .prow .ps span{display:inline;font:400 13px var(--mono);color:var(--mute);white-space:nowrap}
 .prow .ps b{font-size:13px;color:var(--ink)}
+.prow .ps span .d{color:var(--mute)}
+.prow .ps span{color:var(--ink)}
+.prow em small,.prow i small,.prow div>small{display:block;font:400 12px var(--mono);color:var(--mute)}
+.prow.c4{grid-template-columns:64px repeat(3,minmax(0,1fr));align-items:center}
 /* home grid rearranging */
 .tile{-webkit-touch-callout:none;user-select:none;transition:transform .12s}
 .grid.arranging{touch-action:none}
@@ -255,6 +259,12 @@ function parseNum(v) {                    // accepts 0.125, 1/8, 1 1/2, 1-1/2
   m = v.match(/^(\d*\.?\d+)\/(\d*\.?\d+)$/); if (m) return m[1]/m[2];
   return Number(v);
 }
+function fracIn(v) {                     // inches to nearest 1/64 as 1-3/16
+  const n = Math.round(v*64), w = Math.floor(n/64); let r = n%64, d = 64;
+  while (r && r%2===0) { r/=2; d/=2; }
+  return (w ? String(w) : '') + (r ? (w ? '-' : '') + r + '/' + d : (w ? '' : '0'));
+}
+const dec3 = v => (v<1 ? v.toFixed(3).replace(/^0/,'') : v.toFixed(3));
 function frac16(v) {                      // inches to nearest 1/16 as a fraction
   const n = Math.round(v*16), w = Math.floor(n/16); let r = n%16, d = 16;
   while (r && r%2===0) { r/=2; d/=2; }
@@ -657,6 +667,46 @@ const TOOLS = [
     $('pq').addEventListener('input', () => this.rows());
     this.rows();
   } },
+
+/* Weld nuts: hex projection weld nuts with pilot. Metric = DIN 929; inch = typical 3-projection hex weld nuts
+   (sizes vary a little by maker). Columns: size, hole for pilot, width across flats, pilot dia, height (inch only). */
+{ id:'weldnut', label:'Weld nuts', icon:'M12 4l7 4v8l-7 4-7-4V8zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM5 18l-1.5 2M19 18l1.5 2M12 21v1.5',
+  IN:[['#8-32',27/64,1/2,13/32,3/16],['#10-24',27/64,1/2,13/32,3/16],['#10-32',27/64,1/2,13/32,3/16],['1/4-20',27/64,1/2,13/32,3/16],['1/4-28',27/64,1/2,13/32,3/16],
+      ['5/16-18',31/64,9/16,15/32,7/32],['3/8-16',35/64,5/8,17/32,1/4],['1/2-13',47/64,13/16,23/32,3/8],['3/4-10',63/64,1+15/64,31/32,5/8]],
+  MM:[['M3',4.5,7.5,4.5],['M4',6,9,6],['M5',7,10,7],['M6',8,11,8],['M8',10.5,14,10.5],['M10',12.5,17,12.5],['M12',14.8,19,14.8],['M14',16.8,22,16.8],['M16',18.8,24,18.8]],
+  unit() { return Settings.get('wnUnit') || 'in'; },
+  view() { const u=this.unit();
+    return `<div class="seg" id="wnu" style="margin:4px 60px 10px 0"><button data-v="in" class="${u==='in'?'on':''}">Inch</button><button data-v="mm" class="${u==='mm'?'on':''}">Metric DIN 929</button></div>
+      <div class="scrollv" id="wnl"></div>`; },
+  rows() { const mm=this.unit()==='mm', F = v => `${fracIn(v)} <span class="d">${dec3(v)}</span>`;
+    $('wnl').innerHTML = (mm ? this.MM : this.IN).map(r => `<div class="prow">
+        <div><b>${r[0]}</b></div>
+        <div><span>Hole</span><em>${mm ? r[1]+' mm' : fracIn(r[1])}</em>${mm?'':`<small>${dec3(r[1])}</small>`}</div>
+        <div><span>Across flats</span><i>${mm ? r[2]+' mm' : fracIn(r[2])}</i></div>
+        <div class="ps">Pilot <span>${mm ? r[3]+' mm' : F(r[3])}</span>${mm ? '' : `Height <span>${F(r[4])}</span>`}</div></div>`).join('')
+      + `<p class="note">${mm ? 'DIN 929 hex weld nuts, with the bore size DIN gives for the sheet.' : 'Typical 3-projection hex weld nuts with a pilot. Sizes vary a little between makers, so check your nut before cutting a batch.'} The pilot drops into the hole and keeps spatter off the threads.</p>`;
+  },
+  mount() { $('wnu').addEventListener('click', e => { const b=e.target.closest('button'); if (!b) return;
+      Settings.set('wnUnit', b.dataset.v); [...$('wnu').children].forEach(x=>x.classList.toggle('on',x===b)); this.rows(); });
+    this.rows(); } },
+
+/* Couplings: 3000# forged steel threaded (NPT) full and half couplings, ASME B16.11 sizes, inches. */
+{ id:'coupling', label:'Couplings', icon:'M4 8h4v8H4zM8 9.5h8v5H8zM16 8h4v8h-4zM10 9.5v5M14 9.5v5',
+  ROWS:[['1/8',.625,.625,1.25],['1/4',.75,.688,1.375],['3/8',.875,.75,1.5],['1/2',1.125,.938,1.875],['3/4',1.375,1,2],['1',1.75,1.188,2.375],
+        ['1-1/4',2.25,1.313,2.625],['1-1/2',2.5,1.563,3.125],['2',3,1.688,3.375],['2-1/2',3.625,1.813,3.625],['3',4.25,2.125,4.25],
+        ['3-1/2',4.75,2.25,4.5],['4',5.5,2.375,4.75]],          // NPS, OD, half length, full length
+  unit() { return Settings.get('cpUnit') || 'in'; },
+  view() { const u=this.unit();
+    return `<div class="seg" id="cpu" style="margin:4px 60px 10px 0"><button data-v="in" class="${u==='in'?'on':''}">in</button><button data-v="mm" class="${u==='mm'?'on':''}">mm</button></div>
+      <div class="prow c4" style="padding-block:4px"><span>Pipe size</span><span>OD</span><span>Half length</span><span>Full length</span></div>
+      <div class="scrollv" id="cpl"></div>`; },
+  rows() { const mm=this.unit()==='mm', V = v => mm ? `${(v*25.4).toFixed(1)}` : `${fracIn(v)}<small>${dec3(v)}</small>`;
+    $('cpl').innerHTML = this.ROWS.map(([n,od,h,f]) => `<div class="prow c4"><div><b>${n}″</b></div><div><em>${V(od)}</em></div><div><i>${V(h)}</i></div><div><i>${V(f)}</i></div></div>`).join('')
+      + `<p class="note">3000# forged steel threaded (NPT) couplings to ASME B16.11${mm?', in mm':''}. A half coupling is half the length of a full one. 150# merchant couplings are thinner and shorter, so measure those. Cut the hole to the OD plus a little clearance when you set a coupling through the plate.</p>`;
+  },
+  mount() { $('cpu').addEventListener('click', e => { const b=e.target.closest('button'); if (!b) return;
+      Settings.set('cpUnit', b.dataset.v); [...$('cpu').children].forEach(x=>x.classList.toggle('on',x===b)); this.rows(); });
+    this.rows(); } },
 
 /* Ruler: CSS pixels per inch is calibrated once against a bank card or real ruler */
 { id:'ruler', label:'Ruler', bare:true, icon:'M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
