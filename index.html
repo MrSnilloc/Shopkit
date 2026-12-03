@@ -26,7 +26,10 @@
     1. Add an object to the TOOLS array: id, label, icon (inline svg path), and
        view() that returns its HTML, plus frame(s) that updates it every frame.
        `s` holds gravity (gx,gy,gz,g), vibration data and helpers.
-    2. That's it — the tab bar builds itself from TOOLS.
+       Optional: more:true (lives in the More grid instead of its own tab),
+       mount() (runs after the view is drawn, for wiring inputs), act(name, button)
+       (handles its own data-act buttons; return true when handled).
+    2. That's it — the tab bar and More grid build themselves from TOOLS.
 
   Needs HTTPS (sensors are blocked on plain http and inside sandboxed viewers).
 -->
@@ -89,6 +92,35 @@ nav button.act{color:var(--accent)}
 .seg{display:flex;gap:6px}
 .seg button{height:38px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--mute);font:500 14px var(--font)}
 .seg button.on{border-color:var(--accent);color:var(--accent)}
+/* More grid */
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:10px}
+.tile{height:110px;border-radius:16px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:500 15px var(--font);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
+.tile svg{width:30px;height:30px;color:var(--accent)}
+/* Bend calc */
+.scrollv{flex:1;overflow-y:auto;margin:0 -18px;padding:0 18px 12px}
+.scrollv svg{display:block;width:100%;height:auto}
+.res{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 12px}
+.res .stat.wide{grid-column:1/-1;display:flex;align-items:baseline;justify-content:space-between}
+.res .stat.wide b{font-size:30px;color:var(--accent)}
+.form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.form label span{display:block;font-size:12px;color:var(--mute);margin-bottom:4px}
+.form input{width:100%;height:46px;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:500 17px var(--mono);padding:0 12px;outline:none}
+.form input:focus{border-color:var(--accent)}
+.form input.bad{border-color:var(--warn)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0 0}
+.chips span{font-size:12px;color:var(--mute);width:100%}
+.chips button{height:36px;padding:0 11px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--ink);font:500 13px var(--font)}
+.bar{display:flex;align-items:center;justify-content:space-between;margin:2px 0 4px}
+.note{font-size:12px;color:var(--mute);margin:12px 0 0}
+.warnline{color:var(--warn);font-size:13px;min-height:18px}
+/* Ruler */
+.rwrap{flex:1;position:relative;margin:0 -18px 10px;overflow:hidden}
+.rwrap canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.rread{position:absolute;right:18px;top:18px;text-align:right;pointer-events:none;max-width:60%}
+.rread .big{font-size:clamp(40px,13vw,58px)}
+.rcal{position:absolute;left:120px;right:18px;bottom:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px}
+.rcal p{margin:0 0 8px;font-size:13px;color:var(--mute)}
+.rcal input{width:100%;accent-color:var(--accent)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -185,6 +217,18 @@ const Sensors = (() => {
 const $ = id => document.getElementById(id);
 const deg = r => r*180/Math.PI;
 const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+const esc = v => String(v).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[ch]);
+function parseNum(v) {                    // accepts 0.125, 1/8, 1 1/2, 1-1/2
+  v = String(v).trim().replace(/(\d)-(?=\d+\/)/, '$1 '); if (!v) return NaN;
+  let m = v.match(/^(\d+)\s+(\d+)\/(\d+)$/); if (m) return +m[1] + m[2]/m[3];
+  m = v.match(/^(\d*\.?\d+)\/(\d*\.?\d+)$/); if (m) return m[1]/m[2];
+  return Number(v);
+}
+function frac16(v) {                      // inches to nearest 1/16 as a fraction
+  const n = Math.round(v*16), w = Math.floor(n/16); let r = n%16, d = 16;
+  while (r && r%2===0) { r/=2; d/=2; }
+  return (w ? w : (r ? '' : '0')) + (r ? (w ? ' ' : '') + r + '/' + d : '') + '″';
+}
 function fmt(d) {                         // format a tilt in the chosen unit
   const u = Settings.get('units'), a = Math.abs(d);
   if (u==='inft') return (Math.tan(a*Math.PI/180)*12).toFixed(3)+'″';
@@ -279,7 +323,7 @@ const TOOLS = [
     setDot('pdot', -lr, -fb, ok); feedback(ok);
   } },
 
-{ id:'vibe', label:'Vibration', icon:'M2 12h3l2-6 3 12 3-9 2 6 2-3h5',
+{ id:'vibe', label:'Vibration', more:true, icon:'M2 12h3l2-6 3 12 3-9 2 6 2-3h5',
   view:() => `<div class="read"><div class="big" id="r" style="font-size:clamp(44px,14vw,64px)">—</div><div class="sub" id="sb">Set the phone on the machine</div></div>
     <div class="meter"><div id="m"></div></div>
     <div class="pic" style="place-items:stretch"><canvas class="graph" id="cv"></canvas></div>
@@ -299,6 +343,149 @@ const TOOLS = [
     const now=performance.now(), span=CONFIG.vibWindow*1000, max=Math.max(2, s.peak*1.1);
     c.strokeStyle='#ff4f00'; c.lineWidth=2; c.beginPath();
     s.vib.forEach(([t,v],i)=>{const x=W-(now-t)/span*W, y=H-v/max*(H-6)-3; i?c.lineTo(x,y):c.moveTo(x,y);}); c.stroke();
+  } },
+
+/* Bend calc: BA = angle·(R + K·T), OSSB = tan(angle/2)·(R+T), BD = 2·OSSB − BA,
+   flat = A + B − BD  (flanges A and B measured to the outside mold line / virtual sharp) */
+{ id:'bend', label:'Bend calc', more:true, icon:'M4 19h8a6 6 0 0 0 6-6V4M4 15h8a2 2 0 0 0 2-2V4',
+  fields:[['t','Thickness'],['r','Inside radius'],['a','Bend angle °'],['k','K-factor'],['l1','Flange A'],['l2','Flange B']],
+  lengths:['t','r','l1','l2'],
+  defaults:{ t:'0.1345', r:'0.135', a:'90', k:'0.44', l1:'2', l2:'3' },
+  gauges:[['16 ga',.0598],['14 ga',.0747],['12 ga',.1046],['11 ga',.1196],['10 ga',.1345],['3/16',.1875],['1/4',.25]],
+  vals() { return Object.assign({}, this.defaults, Settings.get('bend') || {}); },
+  unit() { return Settings.get('bendUnit') || 'in'; },
+  view() { const v=this.vals(), u=this.unit();
+    return `<div class="scrollv">
+      <svg id="bsvg" viewBox="0 0 360 230" role="img" aria-label="Bent part with dimensions"></svg>
+      <svg id="fsvg" viewBox="0 0 360 70" role="img" aria-label="Flat pattern"></svg>
+      <div class="warnline" id="bw"></div>
+      <div class="res" id="res"></div>
+      <div class="bar"><span style="font-size:13px;color:var(--mute)">Flanges to outside (mold line)</span>
+        <div class="seg" id="bu"><button data-v="in" class="${u==='in'?'on':''}">in</button><button data-v="mm" class="${u==='mm'?'on':''}">mm</button></div></div>
+      <div class="form">${this.fields.map(([id,l])=>`<label><span>${l}</span><input id="f_${id}" inputmode="decimal" autocomplete="off" value="${esc(v[id])}"></label>`).join('')}</div>
+      <div class="chips"><span>Steel thickness</span>${this.gauges.map(([n,t])=>`<button data-g="${t}">${n}</button>`).join('')}</div>
+      <div class="chips"><span>K-factor</span>${['0.33','0.40','0.44','0.50'].map(k=>`<button data-k="${k}">${k}</button>`).join('')}</div>
+      <p class="note">0.44 is a common air-bend starting point for steel. Check it with a test bend and adjust K to match your brake and tooling.</p></div>`; },
+  mount() {
+    const save = () => { const o={}; this.fields.forEach(([id]) => o[id]=$('f_'+id).value); Settings.set('bend',o); this.draw(); };
+    this.fields.forEach(([id]) => $('f_'+id).addEventListener('input', save));
+    $('bu').addEventListener('click', e => { const b=e.target.closest('button'); if (!b || b.dataset.v===this.unit()) return;
+      const toMM = b.dataset.v==='mm', f = toMM ? 25.4 : 1/25.4;
+      this.lengths.forEach(id => { const n=parseNum($('f_'+id).value); if (isFinite(n)) $('f_'+id).value = +(n*f).toFixed(toMM?2:4); });
+      Settings.set('bendUnit', b.dataset.v); [...$('bu').children].forEach(x => x.classList.toggle('on', x===b)); save(); });
+    $('view').querySelectorAll('[data-g]').forEach(b => b.onclick = () => { const t=+b.dataset.g; $('f_t').value = this.unit()==='mm' ? +(t*25.4).toFixed(2) : t; save(); });
+    $('view').querySelectorAll('[data-k]').forEach(b => b.onclick = () => { $('f_k').value = b.dataset.k; save(); });
+    this.draw();
+  },
+  calc() { const n={}; let bad=0;
+    this.fields.forEach(([id]) => { n[id]=parseNum($('f_'+id).value);
+      const ok = isFinite(n[id]) && (id==='k' ? n[id]>=0 && n[id]<=1 : id==='a' ? n[id]>0 && n[id]<=170 : id==='r' ? n[id]>=0 : n[id]>0);
+      $('f_'+id).classList.toggle('bad', !ok); if (!ok) bad++; });
+    if (bad) return null;
+    const A=n.a*Math.PI/180, BA=A*(n.r+n.k*n.t), OSSB=Math.tan(A/2)*(n.r+n.t), BD=2*OSSB-BA;
+    return { ...n, A, BA, OSSB, BD, flat:n.l1+n.l2-BD, fa:n.l1-OSSB, fb:n.l2-OSSB };
+  },
+  draw() {
+    const c=this.calc(), mm=this.unit()==='mm', L = x => mm ? x.toFixed(2) : x.toFixed(3), U = mm ? ' mm' : '″';
+    if (!c) { $('bw').textContent = 'Check the highlighted values'; return; }
+    $('bw').textContent = (c.fa<0 || c.fb<0) ? 'A flange is shorter than the bend itself' : '';
+    $('res').innerHTML = `<div class="stat wide"><span>Flat length</span><b>${L(c.flat)}${U}</b></div>
+      <div class="stat"><span>Bend line from A end</span><b>${L(c.fa+c.BA/2)}</b></div>
+      <div class="stat"><span>Bend allowance</span><b>${L(c.BA)}</b></div>
+      <div class="stat"><span>Bend deduction</span><b>${L(c.BD)}</b></div>
+      <div class="stat"><span>Outside setback</span><b>${L(c.OSSB)}</b></div>`;
+    this.profile(c, L); this.flatPattern(c, L);
+  },
+  profile(c, L) {                        // side view of the bent part, fitted to the svg
+    const T=c.t, R=c.r, A=c.A, a=Math.max(c.fa,0), b=Math.max(c.fb,0), C=[a,T+R], d=[Math.cos(A),Math.sin(A)];
+    const arc = (rad,n=28) => Array.from({length:n+1}, (_,i) => { const th=-Math.PI/2+A*i/n; return [C[0]+rad*Math.cos(th), C[1]+rad*Math.sin(th)]; });
+    const outer=arc(R+T), inner=arc(R), Po=outer[outer.length-1], Pi=inner[inner.length-1];
+    const Pe=[Po[0]+b*d[0],Po[1]+b*d[1]], Pie=[Pi[0]+b*d[0],Pi[1]+b*d[1]], VS=[a+c.OSSB,0];
+    const poly=[[0,0],...outer,Pe,Pie,...inner.slice().reverse(),[0,T]], all=[...poly,VS];
+    const xs=all.map(p=>p[0]), ys=all.map(p=>p[1]), x0=Math.min(...xs), x1=Math.max(...xs), y0=Math.min(...ys), y1=Math.max(...ys);
+    const W=360, H=230, pad=48, s=Math.min((W-2*pad)/((x1-x0)||1), (H-2*pad)/((y1-y0)||1));
+    const ox=(W-(x1-x0)*s)/2, oy=(H-(y1-y0)*s)/2, M = p => [ox+(p[0]-x0)*s, H-(oy+(p[1]-y0)*s)];
+    const P = p => M(p).map(v=>v.toFixed(1)).join(' ');
+    const cen = M([(x0+x1)/2,(y0+y1)/2]);
+    const dim = (p1,p2,label) => {      // dimension line offset away from the part
+      const a1=M(p1), a2=M(p2); let dx=a2[0]-a1[0], dy=a2[1]-a1[1]; const l=Math.hypot(dx,dy)||1; dx/=l; dy/=l;
+      let nx=-dy, ny=dx; const mx=(a1[0]+a2[0])/2, my=(a1[1]+a2[1])/2;
+      if ((mx-cen[0])*nx+(my-cen[1])*ny < 0) { nx=-nx; ny=-ny; }
+      const o=20, e=(p,k)=>`${(p[0]+nx*k).toFixed(1)} ${(p[1]+ny*k).toFixed(1)}`;
+      const side = Math.abs(nx) > Math.abs(ny), tx=mx+nx*(o+(side?7:15)), ty=my+ny*(o+(side?0:15))+4;
+      return `<path d="M${e(a1,4)}L${e(a1,o+4)}M${e(a2,4)}L${e(a2,o+4)}" stroke="#3a3d42" stroke-width="1"/>
+        <path d="M${e(a1,o)}L${e(a2,o)}" stroke="var(--mute)" stroke-width="1.2"/>
+        <circle cx="${(a1[0]+nx*o).toFixed(1)}" cy="${(a1[1]+ny*o).toFixed(1)}" r="2.5" fill="var(--mute)"/>
+        <circle cx="${(a2[0]+nx*o).toFixed(1)}" cy="${(a2[1]+ny*o).toFixed(1)}" r="2.5" fill="var(--mute)"/>
+        <text x="${tx.toFixed(1)}" y="${ty.toFixed(1)}" fill="var(--ink)" font-size="13" text-anchor="${side?(nx>0?'start':'end'):'middle'}">${label}</text>`;
+    };
+    const Cs=M(C), mid=M(arc(R,2)[1]); let vx=mid[0]-Cs[0], vy=mid[1]-Cs[1]; const vl=Math.hypot(vx,vy)||1; vx/=vl; vy/=vl;
+    const deg = +(c.a).toFixed(1), rTxt = R>0 ? `R ${L(R)} · ${deg}°` : `${deg}°`;
+    const lx=Cs[0]-vx*16, ly=Cs[1]-vy*16+4, anchor = Math.abs(vx)<.3 ? 'middle' : (vx>0 ? 'end' : 'start');
+    $('bsvg').innerHTML = `
+      <path d="M${P([a,0])}L${P(VS)}L${P(Po)}" fill="none" stroke="#3a3d42" stroke-width="1" stroke-dasharray="4 4"/>
+      <path d="${poly.map((p,i)=>(i?'L':'M')+P(p)).join('')}Z" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.6" stroke-linejoin="round"/>
+      ${R>0 ? `<line x1="${Cs[0].toFixed(1)}" y1="${Cs[1].toFixed(1)}" x2="${mid[0].toFixed(1)}" y2="${mid[1].toFixed(1)}" stroke="var(--accent)" stroke-width="1.2"/><circle cx="${Cs[0].toFixed(1)}" cy="${Cs[1].toFixed(1)}" r="2.5" fill="var(--accent)"/>` : ''}
+      <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" fill="var(--accent)" font-size="13" text-anchor="${anchor}">${rTxt}</text>
+      <text x="${(M([0,T/2])[0]-6).toFixed(1)}" y="${(M([0,T/2])[1]+4).toFixed(1)}" fill="var(--mute)" font-size="12" text-anchor="end">T ${L(T)}</text>
+      ${dim([0,0], VS, 'A '+L(c.l1))}${dim(VS, Pe, 'B '+L(c.l2))}`;
+  },
+  flatPattern(c, L) {                    // flat blank with the bend zone and bend line
+    const x0=14, w=332, s=w/Math.max(c.flat,1e-6), fa=Math.max(c.fa,0), bx=x0+fa*s, bw=Math.max(c.BA*s,1), bl=x0+(fa+c.BA/2)*s;
+    $('fsvg').innerHTML = `
+      <rect x="${x0}" y="22" width="${w}" height="20" fill="var(--panel)" stroke="var(--ink)" stroke-width="1.2"/>
+      <rect x="${bx.toFixed(1)}" y="22.6" width="${bw.toFixed(1)}" height="18.8" fill="#3a1a0a"/>
+      <line x1="${bl.toFixed(1)}" y1="16" x2="${bl.toFixed(1)}" y2="48" stroke="var(--accent)" stroke-width="1.5" stroke-dasharray="4 3"/>
+      <text x="${clamp(bl,70,290).toFixed(1)}" y="12" fill="var(--accent)" font-size="12" text-anchor="middle">Bend line ${L(c.fa+c.BA/2)}</text>
+      <text x="${(x0+fa*s/2).toFixed(1)}" y="62" fill="var(--mute)" font-size="12" text-anchor="middle">${L(c.fa)}</text>
+      <text x="${((bx+bw+x0+w)/2).toFixed(1)}" y="62" fill="var(--mute)" font-size="12" text-anchor="middle">${L(c.fb)}</text>`;
+  } },
+
+/* Ruler: CSS pixels per inch is calibrated once against a bank card or real ruler */
+{ id:'ruler', label:'Ruler', more:true, icon:'M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
+  y:null, cal:false, dirty:true,
+  ppi() { return +(Settings.get('ppi') || 160); },
+  unit() { return Settings.get('rulerUnit') || 'in'; },
+  view() { return `<div class="rwrap" id="rw"><canvas id="rc"></canvas>
+      <div class="rread"><div class="big" id="rv">—</div><div class="sub" id="rs"></div></div>
+      <div class="rcal" id="rcal" ${this.cal?'':'hidden'}><p>Lay a bank card's long edge from the orange zero line, then slide until the bracket ends at the card's end. A real ruler works too.</p>
+        <input type="range" id="ppi" min="110" max="260" step="0.25" value="${this.ppi()}" aria-label="Calibration"></div></div>
+    <div class="btns"><button class="btn" data-act="runit">${this.unit()==='in'?'Inches':'mm'}</button><button class="btn${this.cal?' on':''}" data-act="cal">Calibrate</button><button class="btn" data-act="clear">Clear</button></div>`; },
+  mount() { const cv=$('rc'), set = e => { this.y = Math.max(0, e.offsetY); this.dirty = true; };
+    cv.addEventListener('pointerdown', e => { cv.setPointerCapture(e.pointerId); set(e); });
+    cv.addEventListener('pointermove', e => { if (e.buttons) set(e); });
+    $('ppi').addEventListener('input', e => { Settings.set('ppi', e.target.value); this.dirty = true; });
+    this.dirty = true; },
+  act(a, b) {
+    if (a==='runit') { Settings.set('rulerUnit', this.unit()==='in'?'mm':'in'); b.textContent = this.unit()==='in'?'Inches':'mm'; }
+    else if (a==='cal') { this.cal=!this.cal; $('rcal').hidden=!this.cal; b.classList.toggle('on', this.cal); }
+    else if (a==='clear') { this.y = null; }
+    else return false;
+    this.dirty = true; return true; },
+  frame() {
+    const cv=$('rc'), W=cv.clientWidth, H=cv.clientHeight, dpr=devicePixelRatio||1;
+    if (cv.width!==Math.round(W*dpr) || cv.height!==Math.round(H*dpr)) { cv.width=Math.round(W*dpr); cv.height=Math.round(H*dpr); this.dirty=true; }
+    if (!this.dirty) return; this.dirty = false;
+    const c=cv.getContext('2d'), ppi=this.ppi(), mm=this.unit()==='mm';
+    c.setTransform(dpr,0,0,dpr,0,0); c.clearRect(0,0,W,H);
+    c.fillStyle='#1a1b1e'; c.fillRect(0,0,96,H);
+    c.strokeStyle='#e9eaec'; c.fillStyle='#e9eaec'; c.lineWidth=1; c.font='500 14px Geist, system-ui'; c.textBaseline='middle';
+    const step = mm ? ppi/25.4 : ppi/16;
+    for (let i=1; i*step<=H; i++) {
+      const y=Math.round(i*step)+.5;
+      const len = mm ? (i%10===0?36:i%5===0?24:12) : (i%16===0?42:i%8===0?30:i%4===0?22:i%2===0?15:9);
+      c.beginPath(); c.moveTo(0,y); c.lineTo(len,y); c.stroke();
+      if (mm ? i%10===0 : i%16===0) c.fillText(mm ? i/10+' cm' : i/16+'″', len+6, y);
+    }
+    c.fillStyle='#ff4f00'; c.fillRect(0,0,W,2);
+    if (this.cal) { const ye=3.370*ppi; c.strokeStyle='#ffb020'; c.lineWidth=2;
+      c.beginPath(); c.moveTo(104,1); c.lineTo(112,1); c.moveTo(108,1); c.lineTo(108,ye); c.moveTo(100,ye); c.lineTo(116,ye); c.stroke();
+      c.fillStyle='#ffb020'; c.font='500 12px Geist, system-ui'; c.fillText('card 3.370″', 120, ye-10); }
+    if (this.y !== null) {
+      c.fillStyle='#ff4f00'; c.fillRect(0,this.y-1,W,2);
+      const v=this.y/ppi; $('rv').textContent = mm ? (v*25.4).toFixed(1)+' mm' : frac16(v);
+      $('rs').textContent = mm ? (v).toFixed(3)+'″' : v.toFixed(3)+'″ · '+(v*25.4).toFixed(1)+' mm';
+    } else { $('rv').textContent='—'; $('rs').textContent='Line the part up with the orange zero line, then drag to measure'; }
   } }
 ];
 
@@ -324,18 +511,26 @@ const Orient = (() => {
 Orient.fit();
 
 /* ---------- UI ---------- */
-let tool = TOOLS.find(t => t.id===Settings.get('tool')) || TOOLS[0];
+// Tools with more:true live in the More grid; the rest get their own tab.
+const svgIcon = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+const MORE = { id:'more', label:'More', icon:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  view:() => `<div class="grid">${TOOLS.filter(t=>t.more).map(t=>`<button class="tile" data-go="${t.id}">${svgIcon(t.icon)}${t.label}</button>`).join('')}</div>` };
+const ALL = [...TOOLS, MORE], TABS = [...TOOLS.filter(t=>!t.more), MORE];
+let tool = ALL.find(t => t.id===Settings.get('tool')) || TOOLS[0];
 function show(t) {
   tool = t; hold = false; buzzed = false; Settings.set('tool', t.id);
-  $('toolName').textContent = t.label; $('view').innerHTML = t.view();
-  [...$('tabs').children].forEach(b => b.classList.toggle('act', b.dataset.id===t.id));
+  $('toolName').textContent = t.label; $('view').innerHTML = t.view(); if (t.mount) t.mount();
+  const tab = t.more ? 'more' : t.id;
+  [...$('tabs').children].forEach(b => b.classList.toggle('act', b.dataset.id===tab));
 }
-$('tabs').style.gridTemplateColumns = `repeat(${TOOLS.length},minmax(0,1fr))`;
-$('tabs').innerHTML = TOOLS.map(t => `<button data-id="${t.id}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${t.icon}"/></svg>${t.label}</button>`).join('');
-$('tabs').addEventListener('click', e => { const b=e.target.closest('button'); if (b) show(TOOLS.find(t=>t.id===b.dataset.id)); });
+$('tabs').style.gridTemplateColumns = `repeat(${TABS.length},minmax(0,1fr))`;
+$('tabs').innerHTML = TABS.map(t => `<button data-id="${t.id}">${svgIcon(t.icon)}${t.label}</button>`).join('');
+$('tabs').addEventListener('click', e => { const b=e.target.closest('button'); if (b) show(ALL.find(t=>t.id===b.dataset.id)); });
 
 $('view').addEventListener('click', e => {
+  const g = e.target.closest('[data-go]'); if (g) { show(ALL.find(t=>t.id===g.dataset.go)); return; }
   const b = e.target.closest('[data-act]'); if (!b) return; const a=b.dataset.act, s=Sensors.st;
+  if (tool.act && tool.act(a, b, s)) return;
   if (a==='hold') { hold=!hold; b.classList.toggle('on',hold); b.textContent = hold?'Held':'Hold'; }
   if (a==='zero' && tool.zero) { tool.zero(s); if (navigator.vibrate) navigator.vibrate(20); }
   if (a==='clear') { if (tool.clear) tool.clear(s); else Settings.zero(tool.id, null); }
@@ -356,7 +551,7 @@ $('startBtn').onclick = async () => {
 };
 
 show(tool);
-(function loop(){ try { tool.frame(Sensors.st); } catch(e) {} requestAnimationFrame(loop); })();
+(function loop(){ try { if (tool.frame) tool.frame(Sensors.st); } catch(e) {} requestAnimationFrame(loop); })();
 }
 </script>
 </body>
