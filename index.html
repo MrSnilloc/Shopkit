@@ -351,6 +351,7 @@ const TOOLS = [
   fields:[['t','Thickness'],['r','Inside radius'],['a','Bend angle °'],['k','K-factor'],['l1','Flange A'],['l2','Flange B']],
   lengths:['t','r','l1','l2'],
   defaults:{ t:'0.1345', r:'0.135', a:'90', k:'0.44', l1:'2', l2:'3' },
+  radii:['0.030','0.060','0.090','0.125','0.156','0.188','0.250'],   // inches
   gauges:[['16 ga',.0598],['14 ga',.0747],['12 ga',.1046],['11 ga',.1196],['10 ga',.1345],['3/16',.1875],['1/4',.25]],
   vals() { return Object.assign({}, this.defaults, Settings.get('bend') || {}); },
   unit() { return Settings.get('bendUnit') || 'in'; },
@@ -364,6 +365,7 @@ const TOOLS = [
         <div class="seg" id="bu"><button data-v="in" class="${u==='in'?'on':''}">in</button><button data-v="mm" class="${u==='mm'?'on':''}">mm</button></div></div>
       <div class="form">${this.fields.map(([id,l])=>`<label><span>${l}</span><input id="f_${id}" inputmode="decimal" autocomplete="off" value="${esc(v[id])}"></label>`).join('')}</div>
       <div class="chips"><span>Steel thickness</span>${this.gauges.map(([n,t])=>`<button data-g="${t}">${n}</button>`).join('')}</div>
+      <div class="chips"><span>Inside radius</span>${this.radii.map(r=>`<button data-r="${r}">${String(r).replace(/^0/,'')}</button>`).join('')}</div>
       <div class="chips"><span>K-factor</span>${['0.33','0.40','0.44','0.50'].map(k=>`<button data-k="${k}">${k}</button>`).join('')}</div>
       <p class="note">0.44 is a common air-bend starting point for steel. Check it with a test bend and adjust K to match your brake and tooling.</p></div>`; },
   mount() {
@@ -371,9 +373,10 @@ const TOOLS = [
     this.fields.forEach(([id]) => $('f_'+id).addEventListener('input', save));
     $('bu').addEventListener('click', e => { const b=e.target.closest('button'); if (!b || b.dataset.v===this.unit()) return;
       const toMM = b.dataset.v==='mm', f = toMM ? 25.4 : 1/25.4;
-      this.lengths.forEach(id => { const n=parseNum($('f_'+id).value); if (isFinite(n)) $('f_'+id).value = +(n*f).toFixed(toMM?2:4); });
+      this.lengths.forEach(id => { const n=parseNum($('f_'+id).value); if (isFinite(n)) $('f_'+id).value = +(n*f).toFixed(toMM?3:4); });
       Settings.set('bendUnit', b.dataset.v); [...$('bu').children].forEach(x => x.classList.toggle('on', x===b)); save(); });
     $('view').querySelectorAll('[data-g]').forEach(b => b.onclick = () => { const t=+b.dataset.g; $('f_t').value = this.unit()==='mm' ? +(t*25.4).toFixed(2) : t; save(); });
+    $('view').querySelectorAll('[data-r]').forEach(b => b.onclick = () => { const r=+b.dataset.r; $('f_r').value = this.unit()==='mm' ? +(r*25.4).toFixed(2) : b.dataset.r; save(); });
     $('view').querySelectorAll('[data-k]').forEach(b => b.onclick = () => { $('f_k').value = b.dataset.k; save(); });
     this.draw();
   },
